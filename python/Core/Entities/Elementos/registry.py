@@ -63,6 +63,7 @@ from Core.Entities.Elementos.Abstractos.Sistema_Atmosferico.sistema_atmosferico 
 )
 from Core.Entities.Elementos.Abstractos.Tiempo.reloj import Reloj
 from Core.Entities.Elementos.Simples.elemento_simple import Elemento_Simple
+from Core.Entities.Elementos.Complejos.elemento_complejo import Elemento_Complejo
 from Core.Entities.Mundo.Suelo.suelo import Suelo
 from Core.Entities.Mundo.Suelo.suelo_agua import Suelo_Agua
 from Core.Entities.Mundo.Suelo.suelo_arena import Suelo_Arena
@@ -152,6 +153,7 @@ ELEMENTOS: dict[str, type] = {
     # D
     # E
     "Elemento_Abstracto": Elemento_Abstracto,
+    "Elemento_Complejo": Elemento_Complejo,
     "Elemento_Simple": Elemento_Simple,
     "Elemento_Test": Elemento_Test,
     "Estacion": Estacion,

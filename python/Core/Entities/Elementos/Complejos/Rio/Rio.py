@@ -26,6 +26,7 @@ class Rio(Elemento_Complejo, comportamientos):
         volumen: float = 0.0,
         capacidad_base: float = 1000.0,
         activo: bool = True,
+        ancho_inundado: bool = False,
         **kwargs,
     ):
         super().__init__(tipo=Rio, capa=-1, id_elemento=id_elemento, **kwargs)
@@ -47,6 +48,7 @@ class Rio(Elemento_Complejo, comportamientos):
         self.caudal_entrada = 0.0
         self.caudal_salida = 0.0
         self.activo = bool(activo)
+        self.ancho_inundado = bool(ancho_inundado)
 
     def serializar(self) -> dict:
         datos = super().serializar()
@@ -68,6 +70,7 @@ class Rio(Elemento_Complejo, comportamientos):
             "caudal_entrada": self.caudal_entrada,
             "caudal_salida": self.caudal_salida,
             "activo": self.activo,
+            "ancho_inundado": self.ancho_inundado,
         }
         return datos
 
@@ -100,3 +103,4 @@ class Rio(Elemento_Complejo, comportamientos):
         self.caudal_entrada = float(rio_data.get("caudal_entrada", 0.0))
         self.caudal_salida = float(rio_data.get("caudal_salida", 0.0))
         self.activo = bool(rio_data.get("activo", True))
+        self.ancho_inundado = bool(rio_data.get("ancho_inundado", False))

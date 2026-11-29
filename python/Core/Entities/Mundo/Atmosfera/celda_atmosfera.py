@@ -4,7 +4,12 @@ import math
 
 from vectors import Vector2
 
-from Config.parametros_simulacion import ALTURA_CAPA_AIRE, CALOR_LATENTE_VAPORIZACION
+from Config.parametros_simulacion import (
+    ALTURA_CAPA_AIRE,
+    CALOR_LATENTE_VAPORIZACION,
+    NUBE_CRITICA,
+    RADIACION_MAXIMA,
+)
 from Core.Entities.Elementos.Abstractos.Sistema_Atmosferico.Sistema_Primario.lluvia import (
     Lluvia,
 )
@@ -317,8 +322,23 @@ class Celda_Atmosfera:
         kg/m³, W/m²). Los vectores van como {"x","y"}, el mismo formato que
         la casilla del Suelo. No incluye cachés ni campos internos.
         """
+        porcentaje_sol = round(
+            max(0.0, min(100.0, (self.radiacion / RADIACION_MAXIMA) * 100.0)), 1
+        )
+        if self.lluvia.valor > 0:
+            intensidad = min(1.0, self.lluvia.valor / 0.002)
+            porcentaje_lluvia = round(50.0 + 50.0 * intensidad, 1)
+        elif self.nube.valor > 0:
+            porcentaje_lluvia = round(
+                min(49.0, (self.nube.valor / NUBE_CRITICA) * 49.0), 1
+            )
+        else:
+            porcentaje_lluvia = 0.0
+
         return {
             "radiacion": self.radiacion,
+            "porcentaje_sol": porcentaje_sol,
+            "porcentaje_lluvia": porcentaje_lluvia,
             "temperatura_aire": self.temperatura.valor,  # aire, K
             "temperatura_suelo": self.temperatura.valor_suelo,  # K
             "presion": self.presion.valor,  # Pa

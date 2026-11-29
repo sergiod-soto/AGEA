@@ -17,8 +17,11 @@ namespace Assets.Scripts.Core.Logica.Foco
     /// </summary>
     public class FocoMasterController : MonoBehaviour
     {
+        [Header("Referencias")]
         [SerializeField] private Camera camaraMaster;
+        [SerializeField] private MoverCamaraWASD moverCamara;
 
+        [Header("Configuración de Grid y Foco")]
         [Tooltip("Cuántas unidades de Unity equivalen a 1 celda del grid.")]
         [SerializeField] private float unidadesPorCelda = 1f;
 
@@ -32,19 +35,61 @@ namespace Assets.Scripts.Core.Logica.Foco
 
         [Tooltip(
             "Nº de celdas de margen que se añaden por cada lado del " +
-            "encuadre real de la cámara, para pedir de más y evitar " +
-            "'popping' (que aparezcan/desaparezcan casillas de golpe al " +
-            "mover la cámara) mientras llega la siguiente actualización. " +
-            "NO corrige el desajuste real entre unidadesPorCelda y el " +
-            "tamaño de celda del Tilemap -- solo da margen de tolerancia " +
-            "a ese error mientras no se corrija de raíz."
+            "encuadre real de la cámara. Se calcula dinámicamente en Update() " +
+            "en base a las celdas que la cámara puede recorrer en 'IntervaloSegundos' " +
+            "(considerando zoom y velocidad de la cámara)."
         )]
         [SerializeField] private int margenCeldas = 2;
 
         private float _acumulado;
 
+        private void Awake()
+        {
+            InicializarReferencias();
+        }
+
+        private void InicializarReferencias()
+        {
+            if (camaraMaster == null)
+            {
+                camaraMaster = Camera.main;
+            }
+
+            if (moverCamara == null)
+            {
+                if (camaraMaster != null)
+                {
+                    moverCamara = camaraMaster.GetComponent<MoverCamaraWASD>();
+                }
+                if (moverCamara == null)
+                {
+                    moverCamara = FindAnyObjectByType<MoverCamaraWASD>();
+                }
+            }
+        }
+
+        private void ActualizarMargenCeldas()
+        {
+            if (moverCamara == null)
+            {
+                InicializarReferencias();
+            }
+
+            if (moverCamara != null && unidadesPorCelda > 0f)
+            {
+                // Unidades de mundo que la cámara puede recorrer en el intervalo
+                float distanciaEnIntervalo = moverCamara.Velocidad * intervaloSegundos;
+
+                // Celdas de grid correspondientes (redondeo hacia arriba para asegurar cobertura total)
+                float celdas = distanciaEnIntervalo / unidadesPorCelda;
+                margenCeldas = Mathf.Max(1, Mathf.CeilToInt(celdas));
+            }
+        }
+
         private void Update()
         {
+            ActualizarMargenCeldas();
+
             _acumulado += Time.deltaTime;
             if (_acumulado < intervaloSegundos) return;
             _acumulado = 0f;
@@ -92,12 +137,21 @@ namespace Assets.Scripts.Core.Logica.Foco
         /// <summary>
         /// Traduce el encuadre de la cámara ortográfica a coordenadas de
         /// grid, aplicando el factor de escala configurable, y añade un
-        /// margen fijo de <see cref="margenCeldas"/> celdas por cada lado.
+        /// margen de <see cref="margenCeldas"/> celdas por cada lado.
         /// Asume cámara ortográfica (coherente con Tilemap 2D); si el
         /// proyecto llegara a usar perspectiva habría que revisar esto.
         /// </summary>
         private (Position min, Position max) CalcularRegionVisible()
         {
+            if (camaraMaster == null)
+            {
+                InicializarReferencias();
+                if (camaraMaster == null)
+                {
+                    return (new Position { X = 0, Y = 0 }, new Position { X = 0, Y = 0 });
+                }
+            }
+
             float altoMundo = camaraMaster.orthographicSize * 2f;
             float anchoMundo = altoMundo * camaraMaster.aspect;
 

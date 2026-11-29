@@ -14,6 +14,46 @@ namespace Assets.Scripts.Core.Mundo.Datos
         [JsonProperty("modo")] public string Modo;
         [JsonProperty("suelo")] public List<SueloConComportamientos> Suelo;
         [JsonProperty("elementos")] public List<ElementoConComportamientos> Elementos;
+        [JsonProperty("atmosfera")] public DatosAtmosfera Atmosfera;
+        [JsonProperty("atmosferas")] public Dictionary<string, DatosAtmosfera> Atmosferas;
+        [JsonProperty("tiempo")] public DatosTiempo Tiempo;
+    }
+
+    public class DatosTiempo
+    {
+        [JsonProperty("dia")] public int Dia;
+        [JsonProperty("hora")] public int Hora;
+        [JsonProperty("minuto")] public int Minuto;
+        [JsonProperty("segundo")] public int Segundo;
+        [JsonProperty("segundos_totales")] public long SegundosTotales;
+        [JsonProperty("formato")] public string Formato;
+    }
+
+    public class DatosAtmosfera
+    {
+        [JsonProperty("radiacion")] public float Radiacion;
+        [JsonProperty("porcentaje_sol")] public float PorcentajeSol;
+        [JsonProperty("porcentaje_lluvia")] public float PorcentajeLluvia;
+        [JsonProperty("temperatura_aire")] public float TemperaturaAire;
+        [JsonProperty("temperatura_suelo")] public float TemperaturaSuelo;
+        [JsonProperty("presion")] public float Presion;
+        [JsonProperty("viento")] public DatosViento Viento;
+        [JsonProperty("humedad_absoluta")] public float HumedadAbsoluta;
+        [JsonProperty("humedad_relativa")] public float HumedadRelativa;
+        [JsonProperty("nube")] public float Nube;
+        [JsonProperty("lluvia")] public float Lluvia;
+    }
+
+    public class DatosViento
+    {
+        [JsonProperty("intensidad")] public float Intensidad;
+        [JsonProperty("direccion")] public PosicionXYFloat Direccion;
+    }
+
+    public class PosicionXYFloat
+    {
+        [JsonProperty("x")] public float X;
+        [JsonProperty("y")] public float Y;
     }
 
     /// <summary>

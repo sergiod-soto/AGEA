@@ -109,11 +109,17 @@ class RedFluvial:
             set_camino = set(camino)
 
             # Celdas de ensanchamiento: celdas con este id de río que NO son el camino principal
-            todas_celdas = celdas_rio_hidro.get(id_rio_int, [])
-            ancho_celdas = [c for c in todas_celdas if c not in set_camino]
+            if "ancho_celdas" in datos_rio and datos_rio["ancho_celdas"]:
+                ancho_celdas = [tuple(c) for c in datos_rio["ancho_celdas"]]
+            else:
+                todas_celdas = celdas_rio_hidro.get(id_rio_int, [])
+                ancho_celdas = [c for c in todas_celdas if c not in set_camino]
 
             # Volumen base: asegura que un cauce recién generado tiene caudal inicial
-            cap_base = max(100.0, float(len(camino) * 1000.0))
+            if "capacidad_base" in datos_rio:
+                cap_base = float(datos_rio["capacidad_base"])
+            else:
+                cap_base = max(100.0, float(len(camino) * 1000.0))
 
             rio = Rio(
                 id_elemento=id_rio_int,
@@ -362,6 +368,7 @@ class RedFluvial:
             lago.caudal_salida = 0.0
 
         vertido_mar_tick = 0.0
+        evaporacion_atmosfera: dict[tuple[int, int], float] = {}
 
         # Procesar nodos en orden topológico (aguas arriba -> aguas abajo)
         for nodo_id in self.orden_topologico:
@@ -376,19 +383,40 @@ class RedFluvial:
                 if rio.volumen > rio.capacidad_base:
                     celdas_activas.extend(rio.ancho_celdas)
 
-                lluvia_total = sum(
-                    self._calcular_lluvia_celda(pos, datos_atmosfera)
-                    for pos in celdas_activas
-                )
-                evap_total = sum(
-                    self._calcular_evaporacion_dalton(pos, datos_atmosfera)
-                    for pos in celdas_activas
-                )
+                lluvia_total = 0.0
+                evap_total = 0.0
+                for pos in celdas_activas:
+                    lluvia_total += self._calcular_lluvia_celda(pos, datos_atmosfera)
+                    evap_c = self._calcular_evaporacion_dalton(pos, datos_atmosfera)
+                    evap_total += evap_c
+                    if evap_c > 0:
+                        pos_c = terreno_a_clima(pos[0], pos[1], ATMOSFERA_ESCALA)
+                        evaporacion_atmosfera[pos_c] = (
+                            evaporacion_atmosfera.get(pos_c, 0.0) + evap_c
+                        )
                 extrac = extracciones.get(id_rio, 0.0)
 
                 # Balance de masa del tramo
                 vol_disponible = rio.volumen + rio.caudal_entrada + lluvia_total - evap_total - extrac
                 vol_disponible = max(0.0, vol_disponible)
+
+                # Proyección discreta del ensanchamiento del río al terreno con histéresis
+                if rio.ancho_celdas:
+                    umbral_inundar = rio.capacidad_base * (1.0 + margen_hist)
+                    umbral_secar = rio.capacidad_base * (1.0 - margen_hist)
+                    if not rio.ancho_inundado and vol_disponible >= umbral_inundar:
+                        rio.ancho_inundado = True
+                        for pos in rio.ancho_celdas:
+                            resultado.changed_cells.append(
+                                {"pos": pos, "suelo": "Suelo_Agua"}
+                            )
+                    elif rio.ancho_inundado and vol_disponible < umbral_secar:
+                        rio.ancho_inundado = False
+                        for pos in rio.ancho_celdas:
+                            suelo_orig = self.suelos_originales.get(pos, "Suelo_Tierra")
+                            resultado.changed_cells.append(
+                                {"pos": pos, "suelo": suelo_orig}
+                            )
 
                 # Calcular caudal saliente aguas abajo
                 if vol_disponible > 0:
@@ -425,10 +453,15 @@ class RedFluvial:
                     self._calcular_lluvia_celda((x, y), datos_atmosfera)
                     for x, y, _ in cuenca
                 )
-                evap_lago = sum(
-                    self._calcular_evaporacion_dalton(pos, datos_atmosfera)
-                    for pos in area_inundada
-                )
+                evap_lago = 0.0
+                for pos in area_inundada:
+                    evap_c = self._calcular_evaporacion_dalton(pos, datos_atmosfera)
+                    evap_lago += evap_c
+                    if evap_c > 0:
+                        pos_c = terreno_a_clima(pos[0], pos[1], ATMOSFERA_ESCALA)
+                        evaporacion_atmosfera[pos_c] = (
+                            evaporacion_atmosfera.get(pos_c, 0.0) + evap_c
+                        )
                 extrac_lago = extracciones.get(id_lago, 0.0)
 
                 vol_disponible = lago.volumen + lago.caudal_entrada + lluvia_lago - evap_lago - extrac_lago
@@ -484,6 +517,7 @@ class RedFluvial:
                 resultado.caudal_vertido_mar = vertido_mar_tick
 
         # Estadísticas finales
+        resultado.evaporacion_atmosfera = evaporacion_atmosfera
         resultado.volumen_total_almacenado = (
             sum(r.volumen for r in self.rios.values())
             + sum(l.volumen for l in self.lagos.values())

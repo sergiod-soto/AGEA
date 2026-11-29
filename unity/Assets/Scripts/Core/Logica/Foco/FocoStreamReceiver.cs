@@ -32,12 +32,13 @@ namespace Assets.Scripts.Core.Logica.Foco
         [SerializeField] private float backoffInicialSegundos = 1f;
 
         [Tooltip("Backoff máximo entre reintentos, en segundos.")]
-        [SerializeField] private float backoffMaximoSegundos = 30f;
+        [SerializeField] private float backoffMaximoSegundos = 5f;
 
         /// Evento en el hilo principal de Unity: quien pinte (TraductorMundo)
         /// o quien mantenga modelos no visuales (ModeloCeldas,
         /// ModeloElementosGlobales) se suscribe aquí.
-        public event Action<ActualizacionFoco> OnActualizacionRecibida;
+        public event Action<ActualizacionFoco> OnActualizacionRecibida;
+        public long TickActual { get; private set; }
 
         private readonly ConcurrentQueue<ActualizacionFoco> _cola = new();
         private CancellationTokenSource _cts;
@@ -125,6 +126,7 @@ namespace Assets.Scripts.Core.Logica.Foco
             // acumulado desde el último frame -- nunca bloquea esperando red.
             while (_cola.TryDequeue(out var actualizacion))
             {
+                TickActual = actualizacion.TickActual;
                 OnActualizacionRecibida?.Invoke(actualizacion);
             }
         }

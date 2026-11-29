@@ -28,6 +28,7 @@ from types import SimpleNamespace
 
 import pytest
 
+import Config.settings as config
 from Infraestructura.Gestores.Comunicacion.Remoto.comunicaciones_remoto import (
     ComunicacionesRemoto,
 )
@@ -54,7 +55,8 @@ def _clientes_todos_sanos():
 
 
 @pytest.fixture
-def logica_remoto():
+def logica_remoto(monkeypatch):
+    monkeypatch.setattr(config, 'HABILITAR_BOTS', True)
     """
     ComunicacionesRemoto real, pero sin ninguna FUNCION registrada —
     el dispatch de Ejecutar() no se ejercita en estos tests (ver

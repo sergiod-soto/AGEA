@@ -16,4 +16,5 @@ using ComunicacionRemota;
 public interface IFocoStream : IService
 {
     event Action<ActualizacionFoco> OnActualizacionRecibida;
+    long TickActual { get; }
 }

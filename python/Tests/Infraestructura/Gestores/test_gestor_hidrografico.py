@@ -467,3 +467,174 @@ async def test_gestor_mundo_funciona_sin_bots(monkeypatch, tmp_path, red_prueba)
 
     await gestor.close()
 
+
+@pytest.mark.unit
+def test_rio_ensanchamiento_inundacion_y_estiaje(red_prueba):
+    red, hidrologia, alturas, suelos = red_prueba
+    # Modificar río 1 con capacidad base pequeña y ancho_celdas definido
+    red["rios"][1]["ancho_celdas"] = [(2, 2), (2, 3)]
+    red["rios"][1]["capacidad_base"] = 100.0
+    rf = RedFluvial()
+    rf.inicializar_desde_red(red, hidrologia, alturas, suelos_originales=suelos)
+    rio1 = rf.rios[1]
+
+    # 1. Sin caudal suficiente (volumen 0 + manantial 50 < 110), ancho_inundado es False
+    rio1.volumen = 0.0
+    res1 = rf.simular_paso(tick_id=1, datos_atmosfera={}, histeresis=0.1)
+    assert rio1.ancho_inundado is False
+
+    # 2. Inundar río 1 por encima de capacidad_base * (1 + histeresis) = 110.0
+    rio1.volumen = 150.0
+    res2 = rf.simular_paso(tick_id=2, datos_atmosfera={}, histeresis=0.1)
+    assert rio1.ancho_inundado is True
+    cambios_suelo = {c["pos"]: c["suelo"] for c in res2.changed_cells}
+    assert cambios_suelo.get((2, 2)) == "Suelo_Agua"
+    assert cambios_suelo.get((2, 3)) == "Suelo_Agua"
+
+    # 3. Disminuir volumen por debajo de capacidad_base * (1 - histeresis) = 90.0
+    rf.CAUDAL_MANANTIAL_BASE = 0.0
+    rio1.volumen = 20.0
+    res3 = rf.simular_paso(tick_id=3, datos_atmosfera={}, histeresis=0.1)
+    assert rio1.ancho_inundado is False
+    cambios_suelo3 = {c["pos"]: c["suelo"] for c in res3.changed_cells}
+    assert cambios_suelo3.get((2, 2)) == suelos.get((2, 2), "Suelo_Tierra")
+    assert cambios_suelo3.get((2, 3)) == suelos.get((2, 3), "Suelo_Tierra")
+
+
+@pytest.mark.unit
+def test_evaporacion_retroalimenta_atmosfera(red_prueba):
+    from Config.settings import ATMOSFERA_ESCALA
+    from Infraestructura.Gestores.Mundo.Clima.traduccion_malla import terreno_a_clima
+
+    red, hidrologia, alturas, suelos = red_prueba
+    rf = RedFluvial()
+    rf.inicializar_desde_red(red, hidrologia, alturas, suelos_originales=suelos)
+    rio1 = rf.rios[1]
+    rio1.volumen = 5000.0
+
+    # Atmósfera con aire seco y cálido para inducir evaporación de Dalton
+    clima_map = {}
+    for pos in rio1.camino:
+        pos_c = terreno_a_clima(pos[0], pos[1], ATMOSFERA_ESCALA)
+        clima_map[pos_c] = DatosAtmosferaHidro(
+            pos_clima=pos_c,
+            precipitacion_kg_m2=0.0,
+            temperatura_aire=300.0,
+            temperatura_suelo=305.0,
+            humedad_absoluta=0.001,
+            viento_intensidad=5.0,
+        )
+
+    res = rf.simular_paso(tick_id=1, datos_atmosfera=clima_map)
+    assert len(res.evaporacion_atmosfera) > 0
+    # Toda la evaporación calculada tiene masa > 0
+    for pos_c, kg_evap in res.evaporacion_atmosfera.items():
+        assert kg_evap > 0.0
+
+
+@pytest.mark.unit
+async def test_gestor_mundo_fase_0_y_fase_2_alimentan_clima_real(red_prueba):
+    from Infraestructura.Gestores.Mundo.GestorMundo.gestor_mundo import (
+        GestorMundo,
+        ResultadoTickHidro,
+    )
+    from Infraestructura.Gestores.Transporte.Proto_Generated import common_pb2 as common_pb
+
+    red, hidrologia, alturas, _ = red_prueba
+
+    class FakeLogicaClient:
+        async def obtener_datos_hidrograficos(self):
+            return red, alturas, hidrologia
+
+        async def obtener_progreso_ciclos(self):
+            return 0.5, 0.5, 0.5
+
+        async def tomar_parches_atmosfera(self):
+            return []
+
+        async def actualizar_celdas(self, celdas):
+            pass
+
+        async def emitir_eventos(self, eventos):
+            pass
+
+        async def actualizar_celdas_atmosfera(self, celdas):
+            pass
+
+        async def avanzar_tick(self, tick_id):
+            pass
+
+        async def matar_bot(self, bot_id, motivo, tick):
+            return True, ""
+
+    gestor = GestorMundo(logica_client=FakeLogicaClient())
+    await gestor._inicializar_gestor_hidrografico()
+    assert gestor.gestor_hidrografico is not None
+
+    # Simular celdas atmosféricas devueltas por los sectores en Fase 2
+    celda_atmo = common_pb.AtmosphereCell(
+        pos=common_pb.Position(x=0, y=0),
+        temperatura=298.0,
+        temperatura_suelo=297.0,
+        presion=101325.0,
+        viento_intensidad=3.0,
+        humedad_absoluta=0.008,
+        lluvia=12.5,
+    )
+
+    from Infraestructura.Gestores.Mundo.Sector.sector_mode import SectorMode
+
+    sector_fake = type(
+        "SectorFake",
+        (),
+        {"mode": SectorMode.ACTIVO, "col": 0, "row": 0, "ticks_sin_actividad": 0},
+    )()
+
+    async def fake_get_delta(s):
+        return type(
+            "DeltaFake",
+            (),
+            {
+                "ok": True,
+                "changed_cells": [],
+                "changed_atmosphere_cells": [celda_atmo],
+                "dead_bot_ids": [],
+                "eventos": [],
+                "movimientos_salientes": [],
+                "emitted_sounds": [],
+            },
+        )()
+
+    gestor._sectores[(0, 0)] = sector_fake
+    gestor._get_delta_sector = fake_get_delta
+    gestor._ultimo_delta_hidro = ResultadoTickHidro(
+        tick_id=1,
+        evaporacion_atmosfera={(0, 0): 5.0},
+    )
+
+    async def fake_noop(*args, **kwargs):
+        pass
+
+    gestor._enviar_ghost_zone = fake_noop
+    gestor._enviar_ghost_zone_atmosfera = fake_noop
+    gestor._enviar_sonidos = fake_noop
+    gestor._enviar_ciclos_globales = fake_noop
+
+    await gestor._fase_2()
+
+    # Comprobar que _estado_atmosfera tiene la lluvia y datos reales
+    assert (0, 0) in gestor._estado_atmosfera
+    datos_clima = gestor._estado_atmosfera[(0, 0)]
+    assert datos_clima.precipitacion_kg_m2 == 12.5
+    # La evaporación del río/lago incrementó la humedad absoluta
+    assert datos_clima.humedad_absoluta > 0.008
+    assert celda_atmo.humedad_absoluta > 0.008
+
+    # Comprobar que en Fase 0 se entregan estos datos climáticos a GestorHidrografico
+    await gestor._fase_0()
+    assert (0, 0) in gestor.gestor_hidrografico._datos_atmosfera_pendientes
+    assert (
+        gestor.gestor_hidrografico._datos_atmosfera_pendientes[(0, 0)].precipitacion_kg_m2
+        == 12.5
+    )
+
