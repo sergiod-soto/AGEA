@@ -50,7 +50,13 @@ class LogicaMundoClient:
 
     async def _ensure_channel(self) -> None:
         if self._channel is None:
-            self._channel = grpc.aio.insecure_channel(self._address)
+            self._channel = grpc.aio.insecure_channel(
+                self._address,
+                options=[
+                    ("grpc.max_send_message_length", -1),
+                    ("grpc.max_receive_message_length", -1),
+                ],
+            )
             self._stub = pb_grpc.LogicaMundoServiceStub(self._channel)
 
     async def close(self) -> None:

@@ -45,3 +45,4 @@ class ResultadoTickHidro:
     rios_activos: list[int] = field(default_factory=list)
     volumen_total_almacenado: float = 0.0
     eventos: list[dict] = field(default_factory=list)
+    evaporacion_atmosfera: dict[tuple[int, int], float] = field(default_factory=dict)

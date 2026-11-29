@@ -1,10 +1,11 @@
 // Assets/Scripts/Core/Logica/Foco/TraductorMundo.cs
+using System;
+using System.Collections.Generic;
+using System.Text;
 using Assets.Scripts.Core.Entities.Elementos;
 using Assets.Scripts.Core.Mundo.Datos;
 using ComunicacionRemota;
 using Newtonsoft.Json;
-using System.Collections.Generic;
-using System.Text;
 using UnityEngine;
 using UnityEngine.Tilemaps;
 
@@ -40,6 +41,32 @@ namespace Assets.Scripts.Core.Logica.Foco
         // prefab): se arrastra su Transform aquí desde el Inspector.
         [SerializeField] private Transform contenedorElementos;
 
+        public Tilemap Tilemap => tilemap;
+
+        public event Action OnDatosActualizados;
+
+        private readonly Dictionary<Vector2Int, SueloConComportamientos> _sueloPorCasilla = new();
+        private readonly Dictionary<Vector2Int, List<ElementoConComportamientos>> _elementosPorCasilla = new();
+        private DatosAtmosfera _atmosferaActual;
+        private readonly Dictionary<string, DatosAtmosfera> _atmosferasPorRegion = new();
+        public DatosTiempo TiempoActual { get; private set; }
+
+        public bool TryObtenerSuelo(int x, int y, out SueloConComportamientos suelo) =>
+            _sueloPorCasilla.TryGetValue(new Vector2Int(x, y), out suelo);
+
+        public bool TryObtenerElementos(int x, int y, out List<ElementoConComportamientos> elementos) =>
+            _elementosPorCasilla.TryGetValue(new Vector2Int(x, y), out elementos);
+
+        public DatosAtmosfera ObtenerAtmosfera(int x, int y)
+        {
+            int ax = Mathf.FloorToInt((float)x / 10f);
+            int ay = Mathf.FloorToInt((float)y / 10f);
+            string key = $"{ax},{ay}";
+            if (_atmosferasPorRegion.TryGetValue(key, out var atm))
+                return atm;
+            return _atmosferaActual;
+        }
+
         private IFocoStream _receptor;
 
         // Awake (no OnEnable): ServiceLocator tiene DefaultExecutionOrder
@@ -58,8 +85,56 @@ namespace Assets.Scripts.Core.Logica.Foco
             var payload = JsonConvert.DeserializeObject<RepresentarPayload>(json);
             if (payload == null) return;
 
+            ActualizarModelosInternos(payload);
             PintarSuelo(payload.Suelo);
             PintarElementos(payload.Elementos);
+
+            OnDatosActualizados?.Invoke();
+        }
+
+        private void ActualizarModelosInternos(RepresentarPayload payload)
+        {
+            TiempoActual = payload?.Tiempo;
+            _sueloPorCasilla.Clear();
+            if (payload.Suelo != null)
+            {
+                foreach (var s in payload.Suelo)
+                {
+                    if (s?.Elemento?.Casilla != null)
+                    {
+                        _sueloPorCasilla[new Vector2Int(s.Elemento.Casilla.X, s.Elemento.Casilla.Y)] = s;
+                    }
+                }
+            }
+
+            _elementosPorCasilla.Clear();
+            if (payload.Elementos != null)
+            {
+                foreach (var e in payload.Elementos)
+                {
+                    if (e?.Elemento?.Casilla != null)
+                    {
+                        var pos = new Vector2Int(e.Elemento.Casilla.X, e.Elemento.Casilla.Y);
+                        if (!_elementosPorCasilla.TryGetValue(pos, out var list))
+                        {
+                            list = new List<ElementoConComportamientos>();
+                            _elementosPorCasilla[pos] = list;
+                        }
+                        list.Add(e);
+                    }
+                }
+            }
+
+            _atmosferaActual = payload.Atmosfera;
+
+            _atmosferasPorRegion.Clear();
+            if (payload.Atmosferas != null)
+            {
+                foreach (var kvp in payload.Atmosferas)
+                {
+                    _atmosferasPorRegion[kvp.Key] = kvp.Value;
+                }
+            }
         }
 
         private void PintarSuelo(List<SueloConComportamientos> suelo)

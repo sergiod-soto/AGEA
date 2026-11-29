@@ -32,8 +32,8 @@ ATMOSFERA_ESCALA: int = int(
     os.getenv("ATMOSFERA_ESCALA", 10)
 )  # tamaño relativo del grid atmosferico respecto al grid del suelo
 #
-NUM_SECTORES_X = 50
-NUM_SECTORES_Y = 50
+NUM_SECTORES_X: int = int(os.getenv("NUM_SECTORES_X", 3))
+NUM_SECTORES_Y: int = int(os.getenv("NUM_SECTORES_Y", 3))
 #
 # cantidad de celdas atmosfericas/sector (lado del cuadrado)
 NUM_CELDAS_ATMOSFERA_POR_LADO_SECTOR = 10
@@ -92,7 +92,7 @@ LOG_LEVEL_REMOTE_SERVER = os.getenv("LOG_LEVEL_REMOTE_SERVER", "INFO")
 
 
 # ── Bots ────────────────────────────────────────────────────────
-HABILITAR_BOTS: bool = os.getenv("HABILITAR_BOTS", "true").lower() == "true"
+HABILITAR_BOTS: bool = os.getenv("HABILITAR_BOTS", "false").lower() == "true"
 GESTOR_BOTS_HOST = os.getenv("GESTOR_BOTS_HOST", "[::]")
 GESTOR_BOTS_PORT: int = int(os.getenv("GESTOR_BOTS_PORT", 50051))
 GESTOR_BOTS_WORKERS: int = int(os.getenv("GESTOR_BOTS_WORKERS", 10))
@@ -177,7 +177,7 @@ PARAMETROS_MUNDO = ParametrosGeneracion(
     ganancia_relieve=2.0,  # contraste del ruido de elevación
     octavas_orografia=5,
     # Tamaño de "continente" con fragmentacion = 0 (en celdas).
-    escala_orografia=550.0,
+    escala_orografia=float(os.getenv("ESCALA_OROGRAFIA", "200.0")),
     # 0.0 = una única masa continental (Pangea); 1.0 = mar lleno de
     # Ajusta la FRECUENCIA del ruido de elevación: a mayor
     # fragmentación, features más pequeños y tierra más troceada.

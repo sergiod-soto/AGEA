@@ -932,11 +932,41 @@ class LogicaMundo:
             if celda_atm is not None:
                 atmosfera = celda_atm.representar()
 
+            pos_atm_0 = self._pos_atmosfera((x0, y0))
+            pos_atm_1 = self._pos_atmosfera((x1, y1))
+            min_ax = min(pos_atm_0[0], pos_atm_1[0])
+            max_ax = max(pos_atm_0[0], pos_atm_1[0])
+            min_ay = min(pos_atm_0[1], pos_atm_1[1])
+            max_ay = max(pos_atm_0[1], pos_atm_1[1])
+            atmosferas_map = {}
+            for ax in range(min_ax, max_ax + 1):
+                for ay in range(min_ay, max_ay + 1):
+                    c_atm = self.mundo.obtener_atmosfera((ax, ay))
+                    if c_atm is not None:
+                        atmosferas_map[f"{ax},{ay}"] = c_atm.representar()
+
+            total_seg = int(self.mundo.reloj.segundos)
+            dia = (total_seg // 86400) + 1
+            seg_dia = total_seg % 86400
+            hora = seg_dia // 3600
+            minuto = (seg_dia % 3600) // 60
+            segundo = seg_dia % 60
+            tiempo_info = {
+                "dia": dia,
+                "hora": hora,
+                "minuto": minuto,
+                "segundo": segundo,
+                "segundos_totales": total_seg,
+                "formato": f"Día {dia} - {hora:02d}:{minuto:02d}",
+            }
+
             return json.dumps(
                 {
                     "elementos": elementos,
                     "suelo": suelo_resultado,
                     "atmosfera": atmosfera,
+                    "atmosferas": atmosferas_map,
+                    "tiempo": tiempo_info,
                 }
             ).encode()
 

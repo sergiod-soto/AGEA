@@ -118,5 +118,12 @@ class ComunicacionesRemotoServicer(pb_grpc.ComunicacionRemotaServiceServicer):
         cancela esta corrutina; el `finally` de FocoBroadcaster.
         suscribirse() se encarga de quitar la cola correspondiente.
         """
-        async for actualizacion in self._logica.suscribirse_foco():
-            yield actualizacion
+        try:
+            async for actualizacion in self._logica.suscribirse_foco():
+                if context.done():
+                    break
+                yield actualizacion
+        except asyncio.CancelledError:
+            pass
+        except Exception as exc:
+            logger.info("SuscribirseFoco: stream cerrado (%s)", exc)

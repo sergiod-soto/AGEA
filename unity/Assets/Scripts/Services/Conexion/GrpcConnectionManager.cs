@@ -59,6 +59,8 @@ namespace Assets.Scripts.Services.Conexion
             _canal = GrpcChannel.ForAddress(direccionServidor, new GrpcChannelOptions
             {
                 HttpHandler = _httpHandler,
+                MaxReceiveMessageSize = null, // Sin límite en mensajes entrantes (evita ResourceExhausted al alejar zoom)
+                MaxSendMessageSize = null,    // Sin límite en mensajes salientes
                 // DisposeHttpClient=true por defecto ya libera _httpHandler
                 // al hacer Dispose() del canal, pero lo mantenemos como
                 // referencia propia para poder liberarlo explícitamente

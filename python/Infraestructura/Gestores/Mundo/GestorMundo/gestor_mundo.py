@@ -55,6 +55,12 @@ from Infraestructura.Gestores.Mundo.Hidrologia import (
     DatosAtmosferaHidro,
     ResultadoTickHidro,
 )
+from Config.parametros_simulacion import (
+    ALTURA_CAPA_AIRE,
+    CALOR_LATENTE_VAPORIZACION,
+    TAMANHO_CELDA_ATMOSFERICA,
+)
+from Core.Entities.Mundo.Suelo.suelo_agua import INERCIA_TERMICA_AGUA
 
 logger = logging.getLogger(__name__)
 
@@ -111,6 +117,7 @@ class GestorMundo:
         self._logica_client = logica_client
         self.gestor_hidrografico: Optional[GestorHidrografico] = gestor_hidrografico
         self._ultimo_delta_hidro: Optional[ResultadoTickHidro] = None
+        self._estado_atmosfera: dict[tuple[int, int], DatosAtmosferaHidro] = {}
 
         self._tick_id: int = 0
         self._snapshot_id: str = ""
@@ -388,29 +395,20 @@ class GestorMundo:
         parches = await self._logica_client.tomar_parches_atmosfera()
 
         if self.gestor_hidrografico is not None:
-            datos_atmosfera_hidro = {}
+            # Si hay parches de atmósfera manuales, sobreescribir sus datos en el estado actual
             for cell in parches:
                 pos_clima = (cell.pos.x, cell.pos.y)
-                viento = getattr(cell, "viento", None)
-                v_int = getattr(viento, "intensidad", 0.0) if viento else 0.0
-                temp = getattr(cell, "temperatura", None)
-                t_aire = getattr(temp, "valor", 293.15) if temp else 293.15
-                t_suelo = getattr(temp, "valor_suelo", 293.15) if temp else 293.15
-                hum = getattr(cell, "humedad_absoluta", None)
-                h_val = getattr(hum, "valor", 0.005) if hum else 0.005
-                precip = getattr(cell, "precipitacion", 0.0)
-
-                datos_atmosfera_hidro[pos_clima] = DatosAtmosferaHidro(
+                self._estado_atmosfera[pos_clima] = DatosAtmosferaHidro(
                     pos_clima=pos_clima,
-                    precipitacion_kg_m2=float(precip),
-                    temperatura_aire=float(t_aire),
-                    temperatura_suelo=float(t_suelo),
-                    humedad_absoluta=float(h_val),
-                    viento_intensidad=float(v_int),
+                    precipitacion_kg_m2=float(getattr(cell, "lluvia", 0.0)),
+                    temperatura_aire=float(getattr(cell, "temperatura", 293.15)),
+                    temperatura_suelo=float(getattr(cell, "temperatura_suelo", 293.15)),
+                    humedad_absoluta=float(getattr(cell, "humedad_absoluta", 0.005)),
+                    viento_intensidad=float(getattr(cell, "viento_intensidad", 0.0)),
                 )
             self.gestor_hidrografico.preparar_tick(
                 tick_id=self._tick_id,
-                datos_atmosfera=datos_atmosfera_hidro,
+                datos_atmosfera=self._estado_atmosfera,
             )
 
         parches_por_sector: dict[tuple[int, int], list] = {}
@@ -749,6 +747,44 @@ class GestorMundo:
                     ) from exc
 
             if celdas_atmosfera_cambiadas:
+                # 1. Actualizar el estado de atmósfera en caché para la Fase 0 del siguiente tick
+                for cell in celdas_atmosfera_cambiadas:
+                    pos_clima = (cell.pos.x, cell.pos.y)
+                    self._estado_atmosfera[pos_clima] = DatosAtmosferaHidro(
+                        pos_clima=pos_clima,
+                        precipitacion_kg_m2=float(getattr(cell, "lluvia", 0.0)),
+                        temperatura_aire=float(getattr(cell, "temperatura", 293.15)),
+                        temperatura_suelo=float(getattr(cell, "temperatura_suelo", 293.15)),
+                        humedad_absoluta=float(getattr(cell, "humedad_absoluta", 0.005)),
+                        viento_intensidad=float(getattr(cell, "viento_intensidad", 0.0)),
+                    )
+
+                # 2. Retroalimentación de evaporación fluvial a la atmósfera
+                if (
+                    self._ultimo_delta_hidro is not None
+                    and self._ultimo_delta_hidro.evaporacion_atmosfera
+                ):
+                    area_celda_atmo = TAMANHO_CELDA_ATMOSFERICA**2
+                    mapa_celdas_atmo = {
+                        (c.pos.x, c.pos.y): c for c in celdas_atmosfera_cambiadas
+                    }
+                    for pos_clima, kg_evap in self._ultimo_delta_hidro.evaporacion_atmosfera.items():
+                        if kg_evap <= 0:
+                            continue
+                        kg_m2_celda = kg_evap / area_celda_atmo
+                        delta_humedad = kg_m2_celda / ALTURA_CAPA_AIRE
+                        delta_temp = (CALOR_LATENTE_VAPORIZACION * kg_m2_celda) / INERCIA_TERMICA_AGUA
+
+                        cell_proto = mapa_celdas_atmo.get(pos_clima)
+                        if cell_proto is not None:
+                            cell_proto.humedad_absoluta += delta_humedad
+                            cell_proto.temperatura_suelo = max(0.0, cell_proto.temperatura_suelo - delta_temp)
+
+                        if pos_clima in self._estado_atmosfera:
+                            atmo_local = self._estado_atmosfera[pos_clima]
+                            atmo_local.humedad_absoluta += delta_humedad
+                            atmo_local.temperatura_suelo = max(0.0, atmo_local.temperatura_suelo - delta_temp)
+
                 # NO fatal: cada tick reenvía el estado completo. Pero tampoco
                 # debe abortar el resto de la fase.
                 try:
@@ -1263,7 +1299,13 @@ class GestorMundo:
         return resultado
 
     async def _connect_sector(self, info: SectorInfo) -> None:
-        info.channel = grpc.aio.insecure_channel(info.address)
+        info.channel = grpc.aio.insecure_channel(
+            info.address,
+            options=[
+                ("grpc.max_send_message_length", -1),
+                ("grpc.max_receive_message_length", -1),
+            ],
+        )
         info.stub = sector_grpc.SectorServiceStub(info.channel)
 
     def _sector_address(self, col: int, row: int) -> str:

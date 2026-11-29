@@ -14,6 +14,9 @@ public class MoverCamaraWASD : MonoBehaviour
     public float factorVelocidad;
     public float factorZoom;
 
+    public float Velocidad => velocidad > 0f ? velocidad : (zoomMin > 0f && cam != null ? factorVelocidad * cam.orthographicSize / zoomMin : factorVelocidad);
+    public float ActualZoom => actualZoom;
+
     // ---- Esquinas de la cámara, solo para inspección en el Inspector ----
     // Se recalculan cada frame en Update() (ver ActualizarEsquinas), así
     // que cualquier valor que edites aquí a mano en el Inspector se
@@ -27,17 +30,22 @@ public class MoverCamaraWASD : MonoBehaviour
 
     void Awake()
     {
+        if (cam == null) cam = GetComponent<Camera>();
         transform.position = new Vector3(0f, 0f, transform.position.z);
 
-        actualZoom = Camera.main.orthographicSize;
-        velocidad = factorVelocidad * actualZoom / zoomMin;
-        zoomSpeed = factorZoom * actualZoom / zoomMin;
-        cam.orthographicSize = zoomMax;
+        actualZoom = cam != null ? cam.orthographicSize : (Camera.main != null ? Camera.main.orthographicSize : 8f);
+        if (cam != null)
+        {
+            cam.orthographicSize = zoomMax;
+            actualZoom = cam.orthographicSize;
+        }
+        velocidad = zoomMin > 0f ? factorVelocidad * actualZoom / zoomMin : factorVelocidad;
+        zoomSpeed = zoomMin > 0f ? factorZoom * actualZoom / zoomMin : factorZoom;
     }
 
     void Update()
     {
-        actualZoom = Camera.main.orthographicSize;
+        actualZoom = cam != null ? cam.orthographicSize : (Camera.main != null ? Camera.main.orthographicSize : actualZoom);
 
         var teclado = Keyboard.current;
         Vector3 dir = Vector3.zero;
@@ -60,10 +68,11 @@ public class MoverCamaraWASD : MonoBehaviour
         {
             cam.orthographicSize -= scroll * zoomSpeed * Time.deltaTime;
             cam.orthographicSize = Mathf.Clamp(cam.orthographicSize, zoomMin, zoomMax);
+            actualZoom = cam.orthographicSize;
         }
 
-        zoomSpeed = factorZoom * actualZoom / zoomMin;
-        velocidad = factorVelocidad * actualZoom / zoomMin;
+        zoomSpeed = zoomMin > 0f ? factorZoom * actualZoom / zoomMin : factorZoom;
+        velocidad = zoomMin > 0f ? factorVelocidad * actualZoom / zoomMin : factorVelocidad;
 
         ActualizarEsquinas();
     }

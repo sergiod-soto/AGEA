@@ -16,23 +16,29 @@ MonoBehaviour:
   - clase: 
     tile: {fileID: 0}
   entradasSuelo:
+  - clase: error
+    tile: {fileID: 11400000, guid: b39a567fdddc5cd4c9ada9d46e119769, type: 2}
   - clase: Suelo_Error
     tile: {fileID: 11400000, guid: b39a567fdddc5cd4c9ada9d46e119769, type: 2}
   - clase: Suelo_Arena
     tile: {fileID: 11400000, guid: 9c7a6c5c5740e1e4688f25d64419f5cc, type: 2}
   - clase: Suelo_Barro
-    tile: {fileID: 0}
+    tile: {fileID: 11400000, guid: 0ea00c4f43664a49b47aee5c805658ec, type: 2}
   - clase: Suelo_Cesped
     tile: {fileID: 11400000, guid: 158b7b637c3efbd42bea17a4589a259e, type: 2}
   - clase: Suelo_Charco
     tile: {fileID: 0}
   - clase: Suelo_Grava
-    tile: {fileID: 0}
+    tile: {fileID: 11400000, guid: 63f989ac779f4881baa26adcaea48a5a, type: 2}
   - clase: Suelo_Hielo
-    tile: {fileID: 0}
+    tile: {fileID: 11400000, guid: e57d852c172f488fbc314a810625e530, type: 2}
   - clase: Suelo_Piedra
     tile: {fileID: 11400000, guid: dbc38323c086d234c9ae02548d7567cb, type: 2}
   - clase: Suelo_Tierra
-    tile: {fileID: 0}
+    tile: {fileID: 11400000, guid: d4a063e0ff9c47da92a7268d62002086, type: 2}
   - clase: Suelo_Oceano
     tile: {fileID: 11400000, guid: 3219b25ba8ecc6f44b112c7316a276b4, type: 2}
+  - clase: Suelo_Agua
+    tile: {fileID: 11400000, guid: 3219b25ba8ecc6f44b112c7316a276b4, type: 2}
+  - clase: Suelo_Limite
+    tile: {fileID: 11400000, guid: dbc38323c086d234c9ae02548d7567cb, type: 2}

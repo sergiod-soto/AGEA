@@ -72,6 +72,9 @@ class _FakeLogicaMundoClient:
             raise respuesta
         return respuesta
 
+    async def consultar_representar(self, min_pos, max_pos, incluir, *args, **kwargs):
+        return await self.consultar_representacion(min_pos, max_pos, incluir, "completo")
+
     async def consultar_representacion(self, min_pos, max_pos, incluir, modo):
         self.llamadas_representacion += 1
         self.args_representacion.append((min_pos, max_pos, incluir, modo))
