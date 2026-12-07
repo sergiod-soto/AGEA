@@ -1,0 +1,33 @@
+# AGEA - Dependencias del backend de simulación distribuida
+
+# Infraestructura gRPC y Transporte
+grpcio>=1.60.0
+grpcio-tools>=1.60.0
+protobuf>=4.25.0
+
+# AWS & Cloud Orchestration
+boto3>=1.34.0
+pyyaml>=6.0.1
+
+# Inteligencia Artificial y Algoritmos Evolutivos (HyperNEAT)
+neat-python>=0.92
+
+# Cálculo numérico, físico y generación procedimental
+numpy>=1.24.0
+scipy>=1.10.0
+opensimplex>=0.4.5
+bitarray>=2.9.0
+vectors>=0.0.9
+
+# Sistema, Red y Monitorización
+psutil>=5.9.0
+requests>=2.31.0
+
+# Procesamiento multimedia y acústico
+pillow>=10.0.0
+matplotlib>=3.8.0
+librosa>=0.10.0
+
+# Pruebas y Calidad de Código
+pytest>=7.4.0
+pytest-asyncio>=0.23.0

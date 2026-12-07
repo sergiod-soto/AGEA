@@ -31,69 +31,125 @@ def _accesoFichero():
     )
 
 
+# CAMBIO (Punto 17 - rutas/URLs seguras y ámbito correcto):
+# - Se añaden `_rutaLocal` y `_rutaWeb` para permitir tanto un literal entre
+#   comillas dobles (`"..."`) como una `_variable` dinámica, evitando SyntaxError
+#   por rutas/URLs sin comillas sin perder flexibilidad.
+# - Se cambia `Nodo.Tab(_codigoFuncion)` por `Nodo.Tab(_codigo)` en los `with open`
+#   porque `_capacidad` puede ejecutarse fuera de funciones (evita return/yield
+#   fuera de función).
+# - Se usan imports absolutos del paquete `Core...base_gramatica`.
+def _rutaLocal():
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _variable,
+    )
+
+    return Nodo(
+        "_rutaLocal",
+        [
+            Nodo.Eleccion(
+                [
+                    ['"', _textoDirectorioLocal, '"'],
+                    _variable,
+                ]
+            )
+        ],
+    )
+
+
+def _rutaWeb():
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _variable,
+    )
+
+    return Nodo(
+        "_rutaWeb",
+        [
+            Nodo.Eleccion(
+                [
+                    ['"', _textoDirectorioWeb, '"'],
+                    _variable,
+                ]
+            )
+        ],
+    )
+
+
 def _leerFichero():
-    from base_gramatica import _variable, _codigoFuncion
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _codigo,
+        _variable,
+    )
 
     return Nodo(
         "_leerFichero",
         [
             "with open(",
-            _textoDirectorioLocal,
+            _rutaLocal,
             ", 'r') as ",
             _variable,
             ":\n",
-            Nodo.Tab(_codigoFuncion),
+            Nodo.Tab(_codigo),
             "\n",
         ],
     )
 
 
 def _escribirFichero():
-    from base_gramatica import _variable, _codigoFuncion
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _codigo,
+        _variable,
+    )
 
     return Nodo(
         "_escribirFichero",
         [
             "with open(",
-            _textoDirectorioLocal,
+            _rutaLocal,
             ", 'w') as ",
             _variable,
             ":\n",
-            Nodo.Tab(_codigoFuncion),
+            Nodo.Tab(_codigo),
             "\n",
         ],
     )
 
 
 def _anadirFichero():
-    from base_gramatica import _variable, _codigoFuncion
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _codigo,
+        _variable,
+    )
 
     return Nodo(
         "_anadirFichero",
         [
             "with open(",
-            _textoDirectorioLocal,
+            _rutaLocal,
             ", 'a') as ",
             _variable,
             ":\n",
-            Nodo.Tab(_codigoFuncion),
+            Nodo.Tab(_codigo),
             "\n",
         ],
     )
 
 
 def _leerEscribirFichero():
-    from base_gramatica import _variable, _codigoFuncion
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _codigo,
+        _variable,
+    )
 
     return Nodo(
         "_leerEscribirFichero",
         [
             "with open(",
-            _textoDirectorioLocal,
+            _rutaLocal,
             ", 'r+') as ",
             _variable,
             ":\n",
-            Nodo.Tab(_codigoFuncion),
+            Nodo.Tab(_codigo),
             "\n",
         ],
     )
@@ -104,14 +160,14 @@ def _accesoInternet():
 
 
 def _httpGet():
-    return Nodo("_httpGet", ["requests.get(", _textoDirectorioWeb, ")"])
+    return Nodo("_httpGet", ["requests.get(", _rutaWeb, ")"])
 
 
 def _httpPost():
-    from base_gramatica import _dato
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import _dato
 
     return Nodo(
-        "_httpPost", ["requests.post(", _textoDirectorioWeb, ", data=", _dato, ")"]
+        "_httpPost", ["requests.post(", _rutaWeb, ", data=", _dato, ")"]
     )
 
 
@@ -137,188 +193,70 @@ def _textoDirectorioLocal():
     )
 
 
+# CAMBIO (Punto 17 - categoría segura de texto para rutas): se sustituyen las
+# listas con símbolos peligrosos (`"`, `'`, `\`, etc.) por `_simboloRutaSeguro`
+# y se usan imports absolutos de `base_gramatica`, garantizando que las rutas
+# dentro de comillas dobles nunca rompan el literal de Python.
+def _simboloRutaSeguro():
+    return Nodo(
+        "_simboloRutaSeguro",
+        [
+            Nodo.Eleccion(
+                [
+                    "-",
+                    "_",
+                    ".",
+                    " ",
+                ]
+            )
+        ],
+    )
+
+
 def _textoDirectorioWindows():
-    from base_gramatica import _letra, _digito, _stop
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _digito,
+        _letra,
+        _stop,
+    )
 
     return Nodo(
         "_textoDirectorioWindows",
         [
-            Nodo.Eleccion([_letra, _digito, _simboloDirectorioWindows]),
+            Nodo.Eleccion([_letra, _digito, _simboloRutaSeguro]),
             Nodo.Eleccion([["\\\\", _textoDirectorioWindows], _stop]),
         ],
     )
 
 
 def _textoDirectorioLinux():
-    from base_gramatica import _letra, _digito, _stop
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _digito,
+        _letra,
+        _stop,
+    )
 
     return Nodo(
         "_textoDirectorioLinux",
         [
-            Nodo.Eleccion([_letra, _digito, _simboloDirectorioLinux]),
+            Nodo.Eleccion([_letra, _digito, _simboloRutaSeguro]),
             Nodo.Eleccion([["/", _textoDirectorioLinux], _stop]),
         ],
     )
 
 
 def _textoDirectorioMac():
-    from base_gramatica import _letra, _digito, _stop
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _digito,
+        _letra,
+        _stop,
+    )
 
     return Nodo(
         "_textoDirectorioMac",
         [
-            Nodo.Eleccion([_letra, _digito, _simboloDirectorioMac]),
+            Nodo.Eleccion([_letra, _digito, _simboloRutaSeguro]),
             Nodo.Eleccion([["/", _textoDirectorioMac], _stop]),
-        ],
-    )
-
-
-def _simboloDirectorioWindows():
-    return Nodo(
-        "_simboloDirectorioWindows",
-        [
-            Nodo.Eleccion(
-                [
-                    Nodo.Eleccion(
-                        [
-                            " ",
-                            "!",
-                            "#",
-                            "$",
-                            "%",
-                            "&",
-                            "'",
-                            "(",
-                            ")",
-                            "+",
-                            ",",
-                            "-",
-                        ]
-                    ),
-                    Nodo.Eleccion(
-                        [
-                            ".",
-                            ";",
-                            "=",
-                            "@",
-                            "[",
-                            "]",
-                            "^",
-                            "_",
-                            "`",
-                            "{",
-                            "}",
-                            "~",
-                        ]
-                    ),
-                ]
-            )
-        ],
-    )
-
-
-def _simboloDirectorioLinux():
-    return Nodo(
-        "_simboloDirectorioLinux",
-        [
-            Nodo.Eleccion(
-                [
-                    Nodo.Eleccion(
-                        [
-                            " ",
-                            "!",
-                            '"',
-                            "#",
-                            "$",
-                            "%",
-                            "&",
-                            "'",
-                            "(",
-                            ")",
-                            "*",
-                            "+",
-                            ",",
-                            "-",
-                            ".",
-                        ]
-                    ),
-                    Nodo.Eleccion(
-                        [
-                            "/",
-                            ":",
-                            ";",
-                            "<",
-                            "=",
-                            ">",
-                            "?",
-                            "@",
-                            "[",
-                            "\\",
-                            "]",
-                            "^",
-                            "_",
-                            "`",
-                            "{",
-                            "|",
-                            "}",
-                            "~",
-                        ]
-                    ),
-                ]
-            )
-        ],
-    )
-
-
-def _simboloDirectorioMac():
-    return Nodo(
-        "_simboloDirectorioMac",
-        [
-            Nodo.Eleccion(
-                [
-                    Nodo.Eleccion(
-                        [
-                            " ",
-                            "!",
-                            '"',
-                            "#",
-                            "$",
-                            "%",
-                            "&",
-                            "'",
-                            "(",
-                            ")",
-                            "*",
-                            "+",
-                            ",",
-                            "-",
-                            ".",
-                        ]
-                    ),
-                    Nodo.Eleccion(
-                        [
-                            "/",
-                            ":",
-                            ";",
-                            "<",
-                            "=",
-                            ">",
-                            "?",
-                            "@",
-                            "[",
-                            "\\",
-                            "]",
-                            "^",
-                            "_",
-                            "`",
-                            "{",
-                            "|",
-                            "}",
-                            "~",
-                        ]
-                    ),
-                ]
-            )
         ],
     )
 
@@ -327,8 +265,11 @@ def _textoDirectorioWeb():
     return Nodo("_textoDirectorioWeb", [Nodo.Eleccion([_urlWeb, _urlLocal])])
 
 
+# CAMBIO (Punto 17 - URLs seguras e imports absolutos): se elimina "'" de
+# `_simboloDirectorioExterno` y se actualizan los imports de `base_gramatica`
+# a rutas absolutas del paquete.
 def _urlWeb():
-    from base_gramatica import _stop
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import _stop
 
     return Nodo(
         "_urlWeb",
@@ -344,7 +285,11 @@ def _urlWeb():
 
 
 def _textoDirectorioExterno():
-    from base_gramatica import _letra, _digito, _stop
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _digito,
+        _letra,
+        _stop,
+    )
 
     return Nodo(
         "_textoDirectorioExterno",
@@ -372,7 +317,6 @@ def _simboloDirectorioExterno():
                     "@",
                     "!",
                     "$",
-                    "'",
                 ],
             )
         ],
@@ -380,7 +324,7 @@ def _simboloDirectorioExterno():
 
 
 def _directorioExternoRuta():
-    from base_gramatica import _stop
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import _stop
 
     return Nodo(
         "_directorioExternoRuta",
@@ -392,7 +336,7 @@ def _directorioExternoRuta():
 
 
 def _directorioExternoParametros():
-    from base_gramatica import _stop
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import _stop
 
     return Nodo(
         "_directorioExternoParametros",
@@ -406,7 +350,7 @@ def _directorioExternoParametros():
 
 
 def _urlLocal():
-    from base_gramatica import _stop
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import _stop
 
     return Nodo(
         "_urlLocal",
@@ -420,7 +364,10 @@ def _urlLocal():
 
 
 def _ipLocal():
-    from base_gramatica import _digito, _stop
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _digito,
+        _stop,
+    )
 
     return Nodo(
         "_ipLocal",
@@ -445,7 +392,10 @@ def _ipLocal():
 
 
 def _puerto():
-    from base_gramatica import _digito, _stop
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _digito,
+        _stop,
+    )
 
     return Nodo(
         "_puerto",

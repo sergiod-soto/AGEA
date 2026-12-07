@@ -19,8 +19,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from dataclasses import dataclass
-from typing import AsyncIterator, Optional
+from typing import AsyncIterator, Callable, Optional
 
 from Infraestructura.Gestores.Comunicacion.Remoto.clientes_remotos import (
     ClientesRemotos,
@@ -35,6 +36,13 @@ logger = logging.getLogger(__name__)
 # No es el ritmo de envío (eso lo marca el tick real): es solo la
 # frecuencia de "¿ya cambió?".
 _POLL_INTERVAL_SEGUNDOS = 0.05
+
+# Frecuencias de refresco durante la simulación a velocidad máxima (sin límite).
+# Se salta el streaming visual pesado (consultar_representar), emitiendo la
+# representación completa solo 1 vez cada 3 segundos reales, y actualizaciones
+# ligeras (representacion = b"") cada 0.25 segundos para el contador de ticks.
+_INTERVALO_VISUAL_MAX_VEL: float = 3.0
+_INTERVALO_LIVIANO_MAX_VEL: float = 0.25
 
 
 @dataclass
@@ -53,12 +61,35 @@ class FocoBroadcaster:
     no una por suscriptor).
     """
 
-    def __init__(self, clientes: ClientesRemotos):
+    def __init__(
+        self,
+        clientes: ClientesRemotos,
+        reloj: Optional[Callable[[], float]] = None,
+    ):
         self._clientes = clientes
+        self._reloj = reloj or time.monotonic
         self._foco: Optional[_FocoParams] = None
         self._ultimo_tick: Optional[int] = None
         self._suscriptores: set[asyncio.Queue] = set()
         self._tarea_vigilante: Optional[asyncio.Task] = None
+        self._maxima_velocidad: bool = False
+        self._ultimo_envio_visual: float = 0.0
+        self._ultimo_envio_liviano: float = 0.0
+
+    def set_maxima_velocidad(self, activa: bool) -> None:
+        """
+        Activa o desactiva el modo de máxima velocidad de simulación.
+        En máxima velocidad, la emisión visual pesada se reduce a
+        1 vez cada 3 segundos reales, complementada con actualizaciones
+        ligeras (representacion vacía) cada 0.25s para refrescar los
+        contadores de ticks en el cliente.
+        Al desactivarse, se fuerza un envío visual inmediato en el
+        siguiente tick para sincronizar Unity con el estado actual.
+        """
+        self._maxima_velocidad = activa
+        if not activa:
+            self._ultimo_envio_visual = 0.0
+            self._ultimo_envio_liviano = 0.0
 
     def actualizar_foco(
         self,
@@ -109,6 +140,15 @@ class FocoBroadcaster:
         if self._tarea_vigilante is None or self._tarea_vigilante.done():
             self._tarea_vigilante = asyncio.create_task(self._vigilar())
 
+    async def _obtener_representacion(self, foco: _FocoParams) -> bytes:
+        if hasattr(self._clientes.logica_mundo, "consultar_representar"):
+            return await self._clientes.logica_mundo.consultar_representar(
+                foco.min_pos, foco.max_pos, foco.incluir
+            )
+        return await self._clientes.logica_mundo.consultar_representacion(
+            foco.min_pos, foco.max_pos, foco.incluir, "completo"
+        )
+
     async def _vigilar(self) -> None:
         """
         Bucle único: mientras haya algún suscriptor y un foco fijado,
@@ -145,21 +185,48 @@ class FocoBroadcaster:
 
                 self._ultimo_tick = globales_resp.tick_actual
                 foco = self._foco
+                ahora = self._reloj()
 
-                representacion = (
-                    await self._clientes.logica_mundo.consultar_representar(
-                        foco.min_pos, foco.max_pos, foco.incluir
+                if not self._maxima_velocidad:
+                    # Modo normal: enviar representación visual completa cada tick
+                    representacion = await self._obtener_representacion(foco)
+                    actualizacion = pb.ActualizacionFoco(
+                        ok=True,
+                        representacion=representacion,
+                        elementos_globales=globales_resp.elementos_globales,
+                        tick_actual=self._ultimo_tick,
                     )
-                )
-                actualizacion = pb.ActualizacionFoco(
-                    ok=True,
-                    representacion=representacion,
-                    elementos_globales=globales_resp.elementos_globales,
-                    tick_actual=self._ultimo_tick,
-                )
+                    for cola in list(self._suscriptores):
+                        cola.put_nowait(actualizacion)
+                else:
+                    # Velocidad máxima: saltarse el streaming visual pesado
+                    # Emitir representación visual solo 1 vez cada 3 segundos reales
+                    if (ahora - self._ultimo_envio_visual) >= _INTERVALO_VISUAL_MAX_VEL:
+                        self._ultimo_envio_visual = ahora
+                        self._ultimo_envio_liviano = ahora
+                        representacion = await self._obtener_representacion(foco)
+                        actualizacion = pb.ActualizacionFoco(
+                            ok=True,
+                            representacion=representacion,
+                            elementos_globales=globales_resp.elementos_globales,
+                            tick_actual=self._ultimo_tick,
+                        )
+                        for cola in list(self._suscriptores):
+                            cola.put_nowait(actualizacion)
+                    elif (ahora - self._ultimo_envio_liviano) >= _INTERVALO_LIVIANO_MAX_VEL:
+                        # Emisión ligera sin consultar_representar para el contador de ticks del HUD
+                        self._ultimo_envio_liviano = ahora
+                        actualizacion = pb.ActualizacionFoco(
+                            ok=True,
+                            representacion=b"",
+                            elementos_globales=globales_resp.elementos_globales,
+                            tick_actual=self._ultimo_tick,
+                        )
+                        for cola in list(self._suscriptores):
+                            cola.put_nowait(actualizacion)
 
-                for cola in list(self._suscriptores):
-                    cola.put_nowait(actualizacion)
+                    # Durante velocidad máxima, dar un respiro para no saturar el lock de LogicaMundo
+                    await asyncio.sleep(_POLL_INTERVAL_SEGUNDOS)
 
             except asyncio.CancelledError:
                 # Cancelación real (shutdown del proceso, etc.): no es un

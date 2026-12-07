@@ -1,3 +1,5 @@
+# Core/Entities/Elementos/Simples/Bot/ADN/empaquetador.py
+
 '''
     benchmark:
         1.000 millones: 876 segundos para la lectura, en ~24.000 bloques

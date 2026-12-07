@@ -8,10 +8,10 @@ from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.inyeccion import (
     _codigoInyectado,
     _importsHardCoded,
 )
-
-"""
-TODO: posible implementacion: _iterable
-"""
+from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.epigenetica_gramatica import (
+    _condicionEpigenetica,
+    _epigenetica,
+)
 
 
 def _programa():
@@ -39,19 +39,31 @@ def _programa():
     )
 
 
+# CAMBIO (Sección B - B.1 y B.4 en _asignacion): se amplía `_asignacion` para
+# incluir asignación por índice/slicing (`_asignacionIndice`) y asignación con
+# desempaquetado (`_asignacionDesempaquetado`), manteniendo la asignación simple
+# en el índice 0.
 def _asignacion():
     return Nodo(
         "_asignacion",
         [
-            _variable,
-            " = ",
             Nodo.Eleccion(
                 [
-                    _dato,
-                    _operacion,
+                    [
+                        _variable,
+                        " = ",
+                        Nodo.Eleccion(
+                            [
+                                _dato,
+                                _operacion,
+                            ]
+                        ),
+                        "\n",
+                    ],
+                    _asignacionIndice,
+                    _asignacionDesempaquetado,
                 ]
-            ),
-            "\n",
+            )
         ],
     )
 
@@ -89,9 +101,10 @@ def _codigoBucleAsincrono():
                     _await,
                     _break,
                     _continue,
+                    _epigenetica,
                 ]
             ),
-            Nodo.Eleccion([_codigoBucleAsincrono, _stop]),
+            Nodo.Eleccion([["\n", _codigoBucleAsincrono], _stop]),
         ],
     )
 
@@ -238,6 +251,7 @@ def _condicion():
                     _none,
                     _variable,
                     _llamadaFuncion,
+                    _condicionEpigenetica,
                 ]
             )
         ],
@@ -295,18 +309,27 @@ def _yield():
     )
 
 
+# CAMBIO (Sección B - B.2 en _await): se añade `_asignacionAwait` para capturar
+# el valor devuelto por `await` dentro de funciones y bucles asíncronos.
 def _await():
     return Nodo(
         "_await",
         [
-            "await ",
             Nodo.Eleccion(
                 [
-                    _llamadaFuncion,
-                    _variable,
+                    [
+                        "await ",
+                        Nodo.Eleccion(
+                            [
+                                _llamadaFuncion,
+                                _variable,
+                            ]
+                        ),
+                        "\n",
+                    ],
+                    _asignacionAwait,
                 ]
-            ),
-            "\n",
+            )
         ],
     )
 
@@ -325,6 +348,8 @@ def _controlEstructural():
     )
 
 
+# CAMBIO (Sección B - B.5 en _try): se usa `_clausulaExcept` para soportar
+# `except:`, `except Exc:` y `except Exc as e:` sin generar `except as e:`.
 def _try():
     return Nodo(
         "_try",
@@ -333,10 +358,7 @@ def _try():
             "\n",
             Nodo.Tab(_codigo),
             "\n",
-            "except",
-            Nodo.Eleccion([[" ", _palabra], _stop]),
-            ":",
-            "\n",
+            _clausulaExcept,
             Nodo.Tab(_codigo),
             "\n",
             Nodo.Eleccion(
@@ -376,7 +398,7 @@ def _with():
             ),
             Nodo.Eleccion([[" as ", _variable], _stop]),
             ":\n",
-            Nodo.Tab(_codigoFuncion),
+            Nodo.Tab(_codigo),
             "\n",
         ],
     )
@@ -396,16 +418,16 @@ def _declaracionEstructural():
     )
 
 
-def _argumentos():
+def _argumentosPosicionales():
     return Nodo(
-        "_argumentos",
+        "_argumentosPosicionales",
         [
-            _argumento,
+            _dato,
             Nodo.Eleccion(
                 [
                     [
                         ", ",
-                        _argumentos,
+                        _argumentosPosicionales,
                     ],
                     _stop,
                 ]
@@ -414,14 +436,51 @@ def _argumentos():
     )
 
 
-def _argumento():
+def _argumentosKeyword():
     return Nodo(
-        "_argumento",
+        "_argumentosKeyword",
+        [
+            Nodo.NombreUnico(_variable),
+            "=",
+            _dato,
+            Nodo.Eleccion([[", ", _argumentosKeyword], _stop]),
+        ],
+    )
+
+
+# CAMBIO (Sección B - B.4 en _argumentos): se usan `_argumentosPosicionalesLlamada`
+# (permite `*dato`) y `_argumentosKeywordLlamada` (permite `**dato`) respetando
+# las dos fases para impedir `SyntaxError` de orden y duplicados en llamadas.
+def _argumentos():
+    return Nodo(
+        "_argumentos",
         [
             Nodo.Eleccion(
                 [
-                    [_variable, "=", _dato],
-                    _dato,
+                    [
+                        _argumentosPosicionalesLlamada,
+                        Nodo.Eleccion(
+                            [
+                                [", ", Nodo.AmbitoNombres(_argumentosKeywordLlamada)],
+                                _stop,
+                            ]
+                        ),
+                    ],
+                    Nodo.AmbitoNombres(_argumentosKeywordLlamada),
+                ]
+            )
+        ],
+    )
+
+
+def _parametrosCuerpo():
+    return Nodo(
+        "_parametrosCuerpo",
+        [
+            Nodo.Eleccion(
+                [
+                    _parametrosPosicionales,
+                    _parametrosDesdeDefault,
                 ]
             )
         ],
@@ -429,26 +488,79 @@ def _argumento():
 
 
 def _parametros():
+    return Nodo("_parametros", [Nodo.AmbitoNombres(_parametrosCuerpo)])
+
+
+def _parametrosConSelf():
     return Nodo(
-        "_parametros",
+        "_parametrosConSelf",
+        [Nodo.AmbitoNombres(_parametrosCuerpo, reservados=("self",))],
+    )
+
+
+def _parametrosConCls():
+    return Nodo(
+        "_parametrosConCls",
+        [Nodo.AmbitoNombres(_parametrosCuerpo, reservados=("cls",))],
+    )
+
+
+def _parametrosPosicionales():
+    return Nodo(
+        "_parametrosPosicionales",
         [
-            _parametro,
-            Nodo.Eleccion([[", ", _parametros], _stop]),
+            Nodo.Eleccion([_parametroNormal, _parametroAnotado]),
+            Nodo.Eleccion(
+                [
+                    [", ", _parametrosPosicionales],
+                    [", ", _parametrosDesdeDefault],
+                    _stop,
+                ]
+            ),
         ],
     )
 
 
-def _parametro():
+def _parametrosDesdeDefault():
     return Nodo(
-        "_parametro",
+        "_parametrosDesdeDefault",
         [
             Nodo.Eleccion(
                 [
-                    _parametroNormal,
-                    _parametroDefault,
-                    _parametroAnotado,
-                    _parametroAnotadoDefault,
-                    _parametroArgs,
+                    _parametrosDefault,
+                    _parametrosDesdeArgs,
+                ]
+            )
+        ],
+    )
+
+
+def _parametrosDefault():
+    return Nodo(
+        "_parametrosDefault",
+        [
+            Nodo.Eleccion([_parametroDefault, _parametroAnotadoDefault]),
+            Nodo.Eleccion(
+                [
+                    [", ", _parametrosDefault],
+                    [", ", _parametrosDesdeArgs],
+                    _stop,
+                ]
+            ),
+        ],
+    )
+
+
+def _parametrosDesdeArgs():
+    return Nodo(
+        "_parametrosDesdeArgs",
+        [
+            Nodo.Eleccion(
+                [
+                    [
+                        _parametroArgs,
+                        Nodo.Eleccion([[", ", _parametroKwargs], _stop]),
+                    ],
                     _parametroKwargs,
                 ]
             )
@@ -457,29 +569,30 @@ def _parametro():
 
 
 def _parametroNormal():
-    return Nodo("_parametroNormal", [_variable])
+    return Nodo("_parametroNormal", [Nodo.NombreUnico(_variable)])
 
 
 def _parametroDefault():
-    return Nodo("_parametroDefault", [_variable, "=", _dato])
+    return Nodo("_parametroDefault", [Nodo.NombreUnico(_variable), "=", _dato])
 
 
 def _parametroAnotado():
-    return Nodo("_parametroAnotado", [_variable, ": ", _builtinTipos])
+    return Nodo("_parametroAnotado", [Nodo.NombreUnico(_variable), ": ", _builtinTipos])
 
 
 def _parametroAnotadoDefault():
     return Nodo(
-        "_parametroAnotadoDefault", [_variable, ": ", _builtinTipos, " = ", _dato]
+        "_parametroAnotadoDefault",
+        [Nodo.NombreUnico(_variable), ": ", _builtinTipos, " = ", _dato],
     )
 
 
 def _parametroArgs():
-    return Nodo("_parametroArgs", ["*", _variable])
+    return Nodo("_parametroArgs", ["*", Nodo.NombreUnico(_variable)])
 
 
 def _parametroKwargs():
-    return Nodo("_parametroKwargs", ["**", _variable])
+    return Nodo("_parametroKwargs", ["**", Nodo.NombreUnico(_variable)])
 
 
 def _variablesClase():
@@ -844,11 +957,7 @@ def _mascaraNot():
 
 
 def _comentario():
-    return Nodo("_comentario", [Nodo.Eleccion([_comentarioLinea, _comentarioBloque])])
-
-
-def _comentarioLinea():
-    return Nodo("_comentarioLinea", ["# ", _contenidoComentario, "\n"])
+    return Nodo("_comentario", [_comentarioBloque])
 
 
 def _comentarioBloque():
@@ -859,7 +968,7 @@ def _contenidoComentario():
     return Nodo(
         "_contenidoComentario",
         [
-            Nodo.Eleccion([_stringsPool, _texto]),
+            Nodo.Eleccion([_stringsPool, _textoLetras, _textoLetrasNumeros]),
             Nodo.Eleccion([_contenidoComentario, _stop]),
         ],
     )
@@ -905,7 +1014,7 @@ def _texto():
 
 
 def _variable():
-    return Nodo("_variable", [_letra, _textoLetrasNumeros])
+    return Nodo("_variable", [Nodo.IdentificadorSeguro([_letra, _textoLetrasNumeros])])
 
 
 def _funciones():
@@ -930,9 +1039,10 @@ def _codigo():
                     _comentario,
                     _libreria,
                     _capacidad,
+                    _epigenetica,
                 ]
             ),
-            Nodo.Eleccion([_codigo, _stop]),
+            Nodo.Eleccion([["\n", _codigo], _stop]),
         ],
     )
 
@@ -952,9 +1062,10 @@ def _codigoFuncion():
                     _yield,
                     _raise,
                     _clase,
+                    _epigenetica,
                 ]
             ),
-            Nodo.Eleccion([_codigoFuncion, _stop]),
+            Nodo.Eleccion([["\n", _codigoFuncion], _stop]),
         ],
     )
 
@@ -970,13 +1081,13 @@ def _codigoBucle():
                     _control,
                     _ejecucion,
                     _comentario,
-                    _return,
                     _break,
                     _continue,
                     _raise,
+                    _epigenetica,
                 ]
             ),
-            Nodo.Eleccion([_codigoBucle, _stop]),
+            Nodo.Eleccion([["\n", _codigoBucle], _stop]),
         ],
     )
 
@@ -993,12 +1104,12 @@ def _codigoFuncionAsincrona():
                     _ejecucion,
                     _comentario,
                     _return,
-                    _yield,
                     _await,
                     _raise,
+                    _epigenetica,
                 ]
             ),
-            Nodo.Eleccion([_codigoFuncionAsincrona, _stop]),
+            Nodo.Eleccion([["\n", _codigoFuncionAsincrona], _stop]),
         ],
     )
 
@@ -1017,9 +1128,10 @@ def _codigoGenerador():
                     _yield,
                     _return,
                     _raise,
+                    _epigenetica,
                 ]
             ),
-            Nodo.Eleccion([_codigoGenerador, _stop]),
+            Nodo.Eleccion([["\n", _codigoGenerador], _stop]),
         ],
     )
 
@@ -1042,7 +1154,7 @@ def _conjunto():
 
 
 def _set():
-    return Nodo("_set", ["{", _argumentos, "}"])
+    return Nodo("_set", ["{", _argumentosPosicionales, "}"])
 
 
 def _diccionario():
@@ -1057,15 +1169,17 @@ def _argumentosKV():
 
 
 def _argumentoKV():
-    return Nodo("_argumentoKV", [_string, ": ", Nodo.Eleccion([_dato, _funcion])])
+    return Nodo(
+        "_argumentoKV", [_string, ": ", Nodo.Eleccion([_dato, _llamadaFuncion])]
+    )
 
 
 def _tupla():
-    return Nodo("_tupla", ["(", _argumentos, ")"])
+    return Nodo("_tupla", ["(", _argumentosPosicionales, ")"])
 
 
 def _lista():
-    return Nodo("_lista", ["[", _argumentos, "]"])
+    return Nodo("_lista", ["[", _argumentosPosicionales, "]"])
 
 
 def _bool():
@@ -1093,7 +1207,7 @@ def _stringNormal():
         "_stringNormal",
         [
             '"',
-            _palabra,
+            _palabraString,
             '"',
         ],
     )
@@ -1107,7 +1221,20 @@ def _stringF():
             _textoLetras,
             Nodo.Eleccion(
                 [
-                    ["{", _expresionSimple, "}", _textoLetras],
+                    [
+                        "{",
+                        Nodo.Eleccion(
+                            [
+                                _variable,
+                                _numero,
+                                _bool,
+                                _none,
+                                _leerAtributoClase,
+                            ]
+                        ),
+                        "}",
+                        _textoLetras,
+                    ],
                     _stop,
                 ]
             ),
@@ -1117,11 +1244,28 @@ def _stringF():
 
 
 def _byteString():
-    return Nodo("_byteString", ['b"', _palabra, '"'])
+    return Nodo("_byteString", ['b"', _palabraString, '"'])
 
 
 def _rawString():
-    return Nodo("_rawString", ['r"', _palabra, '"'])
+    return Nodo("_rawString", ['r"', _palabraString, '"'])
+
+
+def _palabraString():
+    return Nodo(
+        "_palabraString",
+        [
+            Nodo.Eleccion([_letra, _digito]),
+            Nodo.Eleccion([_palabraString, _stop]),
+        ],
+    )
+
+
+def _palabraIdentificador():
+    return Nodo(
+        "_palabraIdentificador",
+        [Nodo.IdentificadorSeguro([_letra, _textoLetrasNumeros])],
+    )
 
 
 def _palabra():
@@ -1133,37 +1277,47 @@ def _char():
 
 
 def _letra():
-    return Nodo("_letra", [Nodo.Eleccion([_minuscula, _mayuscula])])
+    return Nodo("_letra", [Nodo.Eleccion([_vocal, _consonante])])
 
 
-def _minuscula():
+# CAMBIO (Árbol de nodos - nombres exactos): `_vocal` y `_consonante` usaban
+# `"_letra"` como nombre del Nodo, rompiendo la recompilación parcial por nombre.
+def _vocal():
+    return Nodo("_vocal", [Nodo.Eleccion([_vocal_minuscula, _vocal_mayuscula])])
+
+
+def _consonante():
     return Nodo(
-        "_minuscula",
+        "_consonante", [Nodo.Eleccion([_consonante_minuscula, _consonante_mayuscula])]
+    )
+
+
+def _vocal_minuscula():
+    return Nodo("_vocal_minuscula", [Nodo.Eleccion(["a", "e", "i", "o", "u"])])
+
+
+def _consonante_minuscula():
+    return Nodo(
+        "_consonante_minuscula",
         [
             Nodo.Eleccion(
                 [
-                    "a",
                     "b",
                     "c",
                     "d",
-                    "e",
                     "f",
                     "g",
                     "h",
-                    "i",
                     "j",
                     "k",
                     "l",
                     "m",
                     "n",
-                    "ñ",
-                    "o",
                     "p",
                     "q",
                     "r",
                     "s",
                     "t",
-                    "u",
                     "v",
                     "w",
                     "x",
@@ -1175,34 +1329,32 @@ def _minuscula():
     )
 
 
-def _mayuscula():
+def _vocal_mayuscula():
+    return Nodo("_vocal_mayuscula", [Nodo.Eleccion(["A", "E", "I", "O", "U"])])
+
+
+def _consonante_mayuscula():
     return Nodo(
-        "_mayuscula",
+        "_consonante_mayuscula",
         [
             Nodo.Eleccion(
                 [
-                    "A",
                     "B",
                     "C",
                     "D",
-                    "E",
                     "F",
                     "G",
                     "H",
-                    "I",
                     "J",
                     "K",
                     "L",
                     "M",
                     "N",
-                    "Ñ",
-                    "O",
                     "P",
                     "Q",
                     "R",
                     "S",
                     "T",
-                    "U",
                     "V",
                     "W",
                     "X",
@@ -1390,12 +1542,33 @@ def _numero():
     )
 
 
+def _digitoNoCero():
+    return Nodo(
+        "_digitoNoCero",
+        [Nodo.Eleccion(["1", "2", "3", "4", "5", "6", "7", "8", "9"])],
+    )
+
+
+def _restoInteger():
+    return Nodo("_restoInteger", [_digito, Nodo.Eleccion([_restoInteger, _stop])])
+
+
 def _integer():
-    return Nodo("_integer", [_digito, Nodo.Eleccion([_integer, _stop])])
+    return Nodo(
+        "_integer",
+        [
+            Nodo.Eleccion(
+                [
+                    "0",
+                    [_digitoNoCero, Nodo.Eleccion([_restoInteger, _stop])],
+                ]
+            )
+        ],
+    )
 
 
 def _double():
-    return Nodo("_double", [_integer, ".", _integer])
+    return Nodo("_double", [_integer, ".", _restoInteger])
 
 
 def _complex():
@@ -1427,6 +1600,8 @@ def _digito():
     )
 
 
+# CAMBIO (Sección B - B.1 en _dato): se añade `_indexacion` para leer por
+# índice y slicing (`a[i]`, `a[i:j]`) dentro de expresiones.
 def _dato():
     return Nodo(
         "_dato",
@@ -1446,6 +1621,8 @@ def _dato():
                     _invocarMetodo,
                     _expresionTernaria,
                     _comprehension,
+                    _builtin,
+                    _indexacion,
                 ]
             )
         ],
@@ -1479,7 +1656,7 @@ def _operacionOr():
 
 
 def _operacionNot():
-    return Nodo("_operacionNot", [_not, "(", _condicion, ")"])
+    return Nodo("_operacionNot", ["(", _not, "(", _condicion, "))"])
 
 
 def _mascaraShiftIzquierda():
@@ -1734,11 +1911,15 @@ def _match():
         "_match",
         [
             "match ",
-            Nodo.Eleccion([_variable, _funcion]),
+            Nodo.Eleccion([_variable, _llamadaFuncion]),
             ":",
             "\n",
-            _cases,
-            Nodo.Eleccion([["case _:\n", _codigo], _stop]),
+            Nodo.Tab(
+                [
+                    _cases,
+                    Nodo.Eleccion([["case _:\n", Nodo.Tab(_codigo), "\n"], _stop]),
+                ]
+            ),
         ],
     )
 
@@ -1748,17 +1929,32 @@ def _cases():
         "_cases",
         [
             "case ",
-            Nodo.Eleccion(
-                [
-                    _patron,
-                    _stop,  # case _: ya está separado fuera
-                ]
-            ),
+            _patron,
             ":",
             "\n",
             Nodo.Tab(_codigo),
             "\n",
             Nodo.Eleccion([_cases, _stop]),
+        ],
+    )
+
+
+def _patronSimple():
+    return Nodo(
+        "_patronSimple",
+        [
+            Nodo.Eleccion(
+                [
+                    _integer,
+                    _double,
+                    _stringNormal,
+                    _none,
+                    _bool,
+                    _patronTupla,
+                    _patronLista,
+                    _patronClase,
+                ]
+            )
         ],
     )
 
@@ -1769,15 +1965,8 @@ def _patron():
         [
             Nodo.Eleccion(
                 [
-                    _numero,  # case 42:
-                    _string,  # case "hola":
-                    _none,  # case None:
-                    _bool,  # case True:
-                    _variable,  # case x: (captura)
-                    _patronTupla,  # case (x, y):
-                    _patronLista,  # case [x, y]:
-                    _patronClase,  # case Punto(x, y):
-                    _patronGuarda,  # case x if condicion:
+                    _patronSimple,
+                    _patronGuarda,
                 ]
             )
         ],
@@ -1796,7 +1985,7 @@ def _patronElementos():
     return Nodo(
         "_patronElementos",
         [
-            _patron,
+            _patronSimple,
             Nodo.Eleccion([[", ", _patronElementos], _stop]),
         ],
     )
@@ -1809,9 +1998,17 @@ def _patronClase():
 
 
 def _patronGuarda():
-    return Nodo("_patronGuarda", [_patron, " if ", _condicion])
+    return Nodo(
+        "_patronGuarda",
+        [Nodo.Eleccion([_variable, _patronSimple]), " if ", _condicion],
+    )
 
 
+# CAMBIO (Sección B - B.3 en _declaracionFuncion*):
+# - Se añade `_clausuraNonlocal` como opción en `_declaracionFuncion`.
+# - En `_declaracionFuncionNormal`, `Asincrona` y `Generadora`, los parámetros y
+#   el `_declaracionGlobal` opcional al principio del cuerpo comparten el mismo
+#   `Nodo.AmbitoNombres`, impidiendo colisiones parámetro/global y usos antes de global.
 def _declaracionFuncion():
     return Nodo(
         "_declaracionFuncion",
@@ -1821,7 +2018,7 @@ def _declaracionFuncion():
                     _declaracionFuncionNormal,
                     _declaracionFuncionAsincrona,
                     _declaracionFuncionGeneradora,
-                    _declaracionFuncionLambda,
+                    _clausuraNonlocal,
                 ]
             ),
             "\n",
@@ -1834,13 +2031,21 @@ def _declaracionFuncionNormal():
         "_declaracionFuncionNormal",
         [
             "def ",
-            _letra,
-            _textoLetrasNumeros,
-            "(",
-            _parametros,
-            "):\n",
-            Nodo.Tab(Nodo.Eleccion([[_pass], [_codigoFuncion]])),
-            "\n",
+            _variable,
+            Nodo.AmbitoNombres(
+                [
+                    "(",
+                    _parametrosCuerpo,
+                    "):\n",
+                    Nodo.Tab(
+                        [
+                            Nodo.Eleccion([_declaracionGlobal, _stop]),
+                            Nodo.Eleccion([[_pass], [_codigoFuncion]]),
+                        ]
+                    ),
+                    "\n",
+                ]
+            ),
         ],
     )
 
@@ -1850,13 +2055,21 @@ def _declaracionFuncionAsincrona():
         "_declaracionFuncionAsincrona",
         [
             "async def ",
-            _letra,
-            _textoLetrasNumeros,
-            "(",
-            _parametros,
-            "):\n",
-            Nodo.Tab(Nodo.Eleccion([[_pass], [_codigoFuncionAsincrona]])),
-            "\n",
+            _variable,
+            Nodo.AmbitoNombres(
+                [
+                    "(",
+                    _parametrosCuerpo,
+                    "):\n",
+                    Nodo.Tab(
+                        [
+                            Nodo.Eleccion([_declaracionGlobal, _stop]),
+                            Nodo.Eleccion([[_pass], [_codigoFuncionAsincrona]]),
+                        ]
+                    ),
+                    "\n",
+                ]
+            ),
         ],
     )
 
@@ -1866,13 +2079,21 @@ def _declaracionFuncionGeneradora():
         "_declaracionFuncionGeneradora",
         [
             "def ",
-            _letra,
-            _textoLetrasNumeros,
-            "(",
-            _parametros,
-            "):\n",
-            Nodo.Tab(_codigoGenerador),
-            "\n",
+            _variable,
+            Nodo.AmbitoNombres(
+                [
+                    "(",
+                    _parametrosCuerpo,
+                    "):\n",
+                    Nodo.Tab(
+                        [
+                            Nodo.Eleccion([_declaracionGlobal, _stop]),
+                            _codigoGenerador,
+                        ]
+                    ),
+                    "\n",
+                ]
+            ),
         ],
     )
 
@@ -1881,10 +2102,11 @@ def _declaracionFuncionLambda():
     return Nodo(
         "_declaracionFuncionLambda",
         [
-            "lambda ",
+            "(lambda ",
             _argumentosLambda,
             ": ",
             _expresionSimple,
+            ")",
         ],
     )
 
@@ -1907,13 +2129,27 @@ def _listaArgumentosLambda():
     return Nodo(
         "_listaArgumentosLambda",
         [
-            _argumentoLambda,
+            Nodo.AmbitoNombres(
+                Nodo.Eleccion(
+                    [
+                        _lambdaPosicionales,
+                        _lambdaDesdeDefault,
+                    ]
+                )
+            )
+        ],
+    )
+
+
+def _lambdaPosicionales():
+    return Nodo(
+        "_lambdaPosicionales",
+        [
+            Nodo.NombreUnico(_variable),
             Nodo.Eleccion(
                 [
-                    [
-                        ", ",
-                        _listaArgumentosLambda,
-                    ],
+                    [", ", _lambdaPosicionales],
+                    [", ", _lambdaDesdeDefault],
                     _stop,
                 ]
             ),
@@ -1921,16 +2157,52 @@ def _listaArgumentosLambda():
     )
 
 
-def _argumentoLambda():
+def _lambdaDesdeDefault():
     return Nodo(
-        "_argumentoLambda",
+        "_lambdaDesdeDefault",
         [
             Nodo.Eleccion(
                 [
-                    _variable,
-                    [_variable, "=", _dato],
-                    ["*", _variable],
-                    ["**", _variable],
+                    _lambdaDefault,
+                    _lambdaDesdeArgs,
+                ]
+            )
+        ],
+    )
+
+
+def _lambdaDefault():
+    return Nodo(
+        "_lambdaDefault",
+        [
+            Nodo.NombreUnico(_variable),
+            "=",
+            _dato,
+            Nodo.Eleccion(
+                [
+                    [", ", _lambdaDefault],
+                    [", ", _lambdaDesdeArgs],
+                    _stop,
+                ]
+            ),
+        ],
+    )
+
+
+def _lambdaDesdeArgs():
+    return Nodo(
+        "_lambdaDesdeArgs",
+        [
+            Nodo.Eleccion(
+                [
+                    [
+                        "*",
+                        Nodo.NombreUnico(_variable),
+                        Nodo.Eleccion(
+                            [[", ", "**", Nodo.NombreUnico(_variable)], _stop]
+                        ),
+                    ],
+                    ["**", Nodo.NombreUnico(_variable)],
                 ]
             )
         ],
@@ -1955,11 +2227,13 @@ def _expresionTernaria():
     return Nodo(
         "_expresionTernaria",
         [
+            "(",
             _dato,
             " if ",
             _condicion,
             " else ",
             _dato,
+            ")",
         ],
     )
 
@@ -1981,18 +2255,30 @@ def _declaracionMetodo():
     )
 
 
+# CAMBIO (Sección B - B.3 en métodos): se permite `_declaracionGlobal` opcional
+# al inicio del cuerpo compartiendo `Nodo.AmbitoNombres` (con `self`/`cls` reservados)
+# para impedir colisiones entre `self`/`cls`, parámetros y `global`.
 def _declaracionMetodoNormal():
     return Nodo(
         "_declaracionMetodoNormal",
         [
             "def ",
-            _letra,
-            _textoLetrasNumeros,
-            "(self",
-            Nodo.Eleccion([[", ", _parametros], _stop]),
-            "):\n",
-            Nodo.Tab(Nodo.Eleccion([_pass, _codigoFuncion])),
-            "\n",
+            _variable,
+            Nodo.AmbitoNombres(
+                [
+                    "(self",
+                    Nodo.Eleccion([[", ", _parametrosCuerpo], _stop]),
+                    "):\n",
+                    Nodo.Tab(
+                        [
+                            Nodo.Eleccion([_declaracionGlobal, _stop]),
+                            Nodo.Eleccion([_pass, _codigoFuncion]),
+                        ]
+                    ),
+                    "\n",
+                ],
+                reservados=("self",),
+            ),
         ],
     )
 
@@ -2002,13 +2288,22 @@ def _declaracionMetodoAsincrono():
         "_declaracionMetodoAsincrono",
         [
             "async def ",
-            _letra,
-            _textoLetrasNumeros,
-            "(self",
-            Nodo.Eleccion([[", ", _parametros], _stop]),
-            "):\n",
-            Nodo.Tab(Nodo.Eleccion([_pass, _codigoFuncionAsincrona])),
-            "\n",
+            _variable,
+            Nodo.AmbitoNombres(
+                [
+                    "(self",
+                    Nodo.Eleccion([[", ", _parametrosCuerpo], _stop]),
+                    "):\n",
+                    Nodo.Tab(
+                        [
+                            Nodo.Eleccion([_declaracionGlobal, _stop]),
+                            Nodo.Eleccion([_pass, _codigoFuncionAsincrona]),
+                        ]
+                    ),
+                    "\n",
+                ],
+                reservados=("self",),
+            ),
         ],
     )
 
@@ -2019,13 +2314,21 @@ def _declaracionMetodoEstatico():
         [
             "@staticmethod\n",
             "def ",
-            _letra,
-            _textoLetrasNumeros,
-            "(",
-            _parametros,
-            "):\n",
-            Nodo.Tab(Nodo.Eleccion([_pass, _codigoFuncion])),
-            "\n",
+            _variable,
+            Nodo.AmbitoNombres(
+                [
+                    "(",
+                    _parametrosCuerpo,
+                    "):\n",
+                    Nodo.Tab(
+                        [
+                            Nodo.Eleccion([_declaracionGlobal, _stop]),
+                            Nodo.Eleccion([_pass, _codigoFuncion]),
+                        ]
+                    ),
+                    "\n",
+                ]
+            ),
         ],
     )
 
@@ -2036,13 +2339,22 @@ def _declaracionMetodoClase():
         [
             "@classmethod\n",
             "def ",
-            _letra,
-            _textoLetrasNumeros,
-            "(cls",
-            Nodo.Eleccion([[", ", _parametros], _stop]),
-            "):\n",
-            Nodo.Tab(Nodo.Eleccion([_pass, _codigoFuncion])),
-            "\n",
+            _variable,
+            Nodo.AmbitoNombres(
+                [
+                    "(cls",
+                    Nodo.Eleccion([[", ", _parametrosCuerpo], _stop]),
+                    "):\n",
+                    Nodo.Tab(
+                        [
+                            Nodo.Eleccion([_declaracionGlobal, _stop]),
+                            Nodo.Eleccion([_pass, _codigoFuncion]),
+                        ]
+                    ),
+                    "\n",
+                ],
+                reservados=("cls",),
+            ),
         ],
     )
 
@@ -2114,31 +2426,38 @@ def _escribirAtributoClase():
     )
 
 
-#######
-
-#######
-
-
 def _herencia():
     return Nodo(
         "_herencia",
         [
-            _letra,
-            _textoLetrasNumeros,
+            _variable,
             Nodo.Eleccion([[", ", _herencia], _stop]),
         ],
     )
 
 
+# CAMBIO (Sección B - B.3 en _constructorClase): comparte `Nodo.AmbitoNombres`
+# con `self` reservado para permitir `_declaracionGlobal` opcional sin colisiones.
 def _constructorClase():
     return Nodo(
         "_constructorClase",
         [
-            "def __init__(self",
-            Nodo.Eleccion([[", ", _parametros], _stop]),
-            "):\n",
-            Nodo.Tab(Nodo.Eleccion([_pass, _codigoFuncion])),
-            "\n",
+            "def __init__",
+            Nodo.AmbitoNombres(
+                [
+                    "(self",
+                    Nodo.Eleccion([[", ", _parametrosCuerpo], _stop]),
+                    "):\n",
+                    Nodo.Tab(
+                        [
+                            Nodo.Eleccion([_declaracionGlobal, _stop]),
+                            Nodo.Eleccion([_pass, _codigoFuncion]),
+                        ]
+                    ),
+                    "\n",
+                ],
+                reservados=("self",),
+            ),
         ],
     )
 
@@ -2466,8 +2785,7 @@ def _declaracionClase():
         "_declaracionClase",
         [
             "class ",
-            _letra,
-            _textoLetrasNumeros,
+            _variable,
             Nodo.Eleccion([["(", _herencia, ")"], _stop]),
             ":\n",
             Nodo.Tab(_atributosClase),
@@ -2486,8 +2804,7 @@ def _instanciacionClase():
         [
             _variable,
             " = ",
-            _letra,
-            _textoLetrasNumeros,
+            _variable,
             "(",
             Nodo.Eleccion([[_argumentos], _stop]),
             ")",
@@ -2577,6 +2894,250 @@ def _invocarMetodo():
             ),
             ".",
             _encadenarMetodo,
+        ],
+    )
+
+
+# =============================================================================
+# CAMBIO (Sección B - Expresividad completa de Python):
+# Se añaden entre `_invocarMetodo` y `_none` los 5 grupos de reglas que faltaban:
+# 1) Indexación, slicing y asignación por índice (`_slicing`, `_indexacion`,
+#    `_asignacionIndice`).
+# 2) Captura de resultado de `await` (`_asignacionAwait`).
+# 3) Declaraciones `global` (`_listaNombresGlobales`, `_declaracionGlobal`) y
+#    clausuras con `nonlocal` (`_hacerClausuraNonlocal`, `_clausuraNonlocal`)
+#    garantizando bindings y sin colisiones con parámetros.
+# 4) Desempaquetado en asignación (`_asignacionDesempaquetado`) y en llamadas
+#    (`_argumentosPosicionalesLlamada`, `_argumentosKeywordLlamada`).
+# 5) Captura del objeto excepción en `try/except` (`_clausulaExcept`).
+# =============================================================================
+
+
+# B.1 — Indexación, slicing y escritura por índice
+def _slicing():
+    return Nodo(
+        "_slicing",
+        [
+            Nodo.Eleccion([_dato, _stop]),
+            ":",
+            Nodo.Eleccion([_dato, _stop]),
+            Nodo.Eleccion([[":", Nodo.Eleccion([_dato, _stop])], _stop]),
+        ],
+    )
+
+
+def _indexacion():
+    return Nodo(
+        "_indexacion",
+        [
+            Nodo.Eleccion([_variable, _llamadaFuncion]),
+            "[",
+            Nodo.Eleccion([_dato, _slicing]),
+            "]",
+        ],
+    )
+
+
+def _asignacionIndice():
+    return Nodo(
+        "_asignacionIndice",
+        [
+            Nodo.Eleccion([_variable, _llamadaFuncion]),
+            "[",
+            Nodo.Eleccion([_dato, _slicing]),
+            "] = ",
+            Nodo.Eleccion([_dato, _operacion]),
+            "\n",
+        ],
+    )
+
+
+# B.2 — Capturar resultado de `await` (solo se llama dentro de `async def`)
+def _asignacionAwait():
+    return Nodo(
+        "_asignacionAwait",
+        [
+            _variable,
+            " = await ",
+            Nodo.Eleccion(
+                [
+                    _llamadaFuncion,
+                    _invocarMetodo,
+                    _variable,
+                ]
+            ),
+            "\n",
+        ],
+    )
+
+
+# B.3 — `global` (al inicio del cuerpo de función, sin chocar con parámetros)
+# y `nonlocal` (clausura autocontenida con binding garantizado)
+def _listaNombresGlobales():
+    return Nodo(
+        "_listaNombresGlobales",
+        [
+            Nodo.NombreUnico(_variable),
+            Nodo.Eleccion([[", ", _listaNombresGlobales], _stop]),
+        ],
+    )
+
+
+def _declaracionGlobal():
+    return Nodo(
+        "_declaracionGlobal",
+        [
+            "global ",
+            _listaNombresGlobales,
+            "\n",
+        ],
+    )
+
+
+# CAMBIO (Árbol de nodos - sin nodos dinámicos inexistentes): `_hacerClausuraNonlocal`
+# devuelve la lista de items directamente en lugar de un `Nodo("_clausuraNonlocal_c0")`
+# inexistente como función global, de modo que sus hijos cuelgan de `_clausuraNonlocal`.
+def _hacerClausuraNonlocal(nombre_celda: str) -> list:
+    return [
+        "def ",
+        _variable,
+        "():\n",
+        Nodo.Tab(
+            [
+                f"{nombre_celda} = ",
+                _dato,
+                "\n",
+                "def ",
+                _variable,
+                "(",
+                Nodo.Eleccion(
+                    [
+                        Nodo.AmbitoNombres(
+                            _parametrosCuerpo,
+                            reservados=(nombre_celda,),
+                        ),
+                        _stop,
+                    ]
+                ),
+                "):\n",
+                Nodo.Tab(
+                    [
+                        f"nonlocal {nombre_celda}\n",
+                        Nodo.Eleccion([[_pass], [_codigoFuncion]]),
+                    ]
+                ),
+                "\n",
+                "return ",
+                _variable,
+                "\n",
+            ]
+        ),
+        "\n",
+    ]
+
+
+def _clausuraNonlocal():
+    return Nodo(
+        "_clausuraNonlocal",
+        [
+            Nodo.Eleccion(
+                [
+                    _hacerClausuraNonlocal("c0"),
+                    _hacerClausuraNonlocal("c1"),
+                    _hacerClausuraNonlocal("c2"),
+                    _hacerClausuraNonlocal("c3"),
+                ]
+            )
+        ],
+    )
+
+
+# B.4 — Desempaquetado en asignación (`a, b = ...`, `a, *b, c = ...`)
+# y desempaquetado en llamadas (`f(*args, **kwargs)`)
+def _listaVariablesSinEstrella():
+    return Nodo(
+        "_listaVariablesSinEstrella",
+        [
+            _variable,
+            Nodo.Eleccion([[", ", _listaVariablesSinEstrella], _stop]),
+        ],
+    )
+
+
+def _objetivoDesempaquetado():
+    return Nodo(
+        "_objetivoDesempaquetado",
+        [
+            Nodo.Eleccion(
+                [
+                    [_variable, ", ", _listaVariablesSinEstrella],
+                    ["*", _variable, ", ", _listaVariablesSinEstrella],
+                    [
+                        _listaVariablesSinEstrella,
+                        ", *",
+                        _variable,
+                        Nodo.Eleccion([[", ", _listaVariablesSinEstrella], _stop]),
+                    ],
+                ]
+            )
+        ],
+    )
+
+
+def _asignacionDesempaquetado():
+    return Nodo(
+        "_asignacionDesempaquetado",
+        [
+            _objetivoDesempaquetado,
+            " = ",
+            Nodo.Eleccion([_dato, _operacion]),
+            "\n",
+        ],
+    )
+
+
+def _argumentosPosicionalesLlamada():
+    return Nodo(
+        "_argumentosPosicionalesLlamada",
+        [
+            Nodo.Eleccion([_dato, ["*", _dato]]),
+            Nodo.Eleccion([[", ", _argumentosPosicionalesLlamada], _stop]),
+        ],
+    )
+
+
+def _argumentosKeywordLlamada():
+    return Nodo(
+        "_argumentosKeywordLlamada",
+        [
+            Nodo.Eleccion(
+                [
+                    [Nodo.NombreUnico(_variable), "=", _dato],
+                    ["**", _dato],
+                ]
+            ),
+            Nodo.Eleccion([[", ", _argumentosKeywordLlamada], _stop]),
+        ],
+    )
+
+
+# B.5 — Captura del objeto excepción (`except Exc as e:`)
+def _clausulaExcept():
+    return Nodo(
+        "_clausulaExcept",
+        [
+            "except",
+            Nodo.Eleccion(
+                [
+                    [
+                        " ",
+                        _palabraIdentificador,
+                        Nodo.Eleccion([[" as ", _variable], _stop]),
+                    ],
+                    _stop,
+                ]
+            ),
+            ":\n",
         ],
     )
 

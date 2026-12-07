@@ -20,7 +20,11 @@ from Infraestructura.Gestores.Comunicacion.Local.comunicaciones_local import (
     ComunicacionesLocal,
 )
 from Infraestructura.Gestores.Consola.cuestionario import ejecutar_cuestionario
-from Infraestructura.Gestores.Consola.registry import ACCIONES
+from Infraestructura.Gestores.Consola.registry import (
+    ACCIONES,
+    ACCIONES_POR_NUMERO,
+    buscar_accion,
+)
 
 logger = logging.getLogger("consola")
 
@@ -48,9 +52,9 @@ def _buscar_por_nombre(diccionario: dict, nombre: str):
 
 def _mostrar_ayuda_elemento(clase) -> None:
     try:
-        print(f"\n{clase.ayuda_creacion()}")
+        print(f"\n{clase.__name__}: {clase.ayuda_creacion()}")
     except NotImplementedError as exc:
-        print(f"\n{exc}")
+        print(f"\n{clase.__name__}: {exc}")
 
     try:
         nombres = clase.campos_para_creacion()
@@ -65,52 +69,34 @@ def _mostrar_ayuda_elemento(clase) -> None:
         print("  (sin campos preguntables)\n")
         return
 
-    # print("Campos necesarios:")
-    # for nombre_campo in nombres:
-    #     comportamiento = clase._comportamiento_de_campo(nombre_campo)
-    #     if comportamiento is None:
-    #         print(
-    #             f"  {nombre_campo}: (campo propio de {clase.__name__}, sin ayuda adicional)"
-    #         )
-    #         continue
-    #     try:
-    #         explicacion = comportamiento.ayuda_creacion()
-    #     except NotImplementedError as exc:
-    #         explicacion = str(exc)
-    #     print(f"  {nombre_campo} ({comportamiento.__name__}): {explicacion}")
     print()
 
 
 def _mostrar_ayuda_comportamiento(comportamiento) -> None:
     try:
-        print(f"\n{comportamiento.ayuda_creacion()}")
+        print(f"\n{comportamiento.__name__}: {comportamiento.ayuda_creacion()}")
     except NotImplementedError as exc:
-        print(f"\n{exc}")
-    # try:
-    #     nombres = comportamiento.campos_para_creacion()
-    # except NotImplementedError:
-    #     nombres = None
-    # if nombres:
-    #     print(f"Campos: {', '.join(nombres)}")
+        print(f"\n{comportamiento.__name__}: {exc}")
     print()
 
 
 def _mostrar_ayuda(argumento: str | None = None) -> None:
     if argumento is None:
         print("\nComandos disponibles:")
-        for nombre, accion in sorted(ACCIONES.items()):
-            print(f"  {nombre:<15} {accion.descripcion}")
+        acciones_ordenadas = sorted(ACCIONES.values(), key=lambda a: a.num)
+        for accion in acciones_ordenadas:
+            print(f"  {accion.num}. {accion.nombre:<15} {accion.descripcion}")
         print(
-            "  ayuda           Muestra este listado ('ayuda <comando|tipo|comportamiento>' para detalle)."
+            "  ayuda             Muestra este listado ('ayuda <comando|número|tipo|comportamiento>' para detalle)."
         )
         print(
-            "  salir           Cierra la consola (el resto del stack sigue corriendo).\n"
+            "  salir             Cierra la consola (el resto del stack sigue corriendo).\n"
         )
         return
 
-    accion = ACCIONES.get(argumento)
+    accion = buscar_accion(argumento)
     if accion is not None:
-        print(f"\n{accion.nombre} — {accion.descripcion}")
+        print(f"\n[{accion.num}] {accion.nombre} — {accion.descripcion}")
         if accion.campos:
             print("Campos:")
             for campo in accion.campos:
@@ -146,14 +132,13 @@ async def iniciar(comunicaciones: ComunicacionesLocal) -> None:
             logger.info("Consola: stdin cerrado, terminando.")
             return
 
-        # Se parte en como mucho 2 trozos: 'ayuda crear_elemento' ->
-        # comando='ayuda', argumento='crear_elemento'. Los comandos que
-        # no usan argumento (todos salvo 'ayuda' por ahora) simplemente
-        # lo ignoran.
-        partes = linea.strip().split(maxsplit=1)
-        if not partes:
+        texto_limpio = linea.strip()
+        if not texto_limpio:
             continue
-        comando, argumento = partes[0], (partes[1].strip() if len(partes) > 1 else None)
+
+        partes = texto_limpio.split(maxsplit=1)
+        comando = partes[0]
+        argumento = partes[1].strip() if len(partes) > 1 else None
 
         if comando in ("salir", "exit", "quit"):
             print("Cerrando consola (el stack local sigue corriendo).")
@@ -167,10 +152,14 @@ async def iniciar(comunicaciones: ComunicacionesLocal) -> None:
             _mostrar_ayuda(argumento)
             continue
 
-        accion = ACCIONES.get(comando)
+        # Permitir seleccionar por número o nombre (incluso con espacios como 'crear elemento')
+        accion = buscar_accion(texto_limpio)
+        if accion is None and len(partes) > 1:
+            accion = buscar_accion(comando)
+
         if accion is None:
             print(
-                f"Comando desconocido: '{comando}'. Escribe 'ayuda' para ver la lista."
+                f"Comando desconocido: '{texto_limpio}'. Escribe 'ayuda' para ver la lista."
             )
             continue
 
@@ -179,5 +168,5 @@ async def iniciar(comunicaciones: ComunicacionesLocal) -> None:
             resultado = await accion.handler(comunicaciones, **valores)
             print(resultado)
         except Exception as exc:
-            logger.error("Error ejecutando '%s': %s", comando, exc)
-            print(f"Error ejecutando '{comando}': {exc}")
+            logger.error("Error ejecutando '%s': %s", accion.nombre, exc)
+            print(f"Error ejecutando '{accion.nombre}': {exc}")

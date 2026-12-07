@@ -11,7 +11,7 @@ async def _handler(comunicaciones: ComunicacionesLocal) -> str:
 
 
 ACCION = AccionConsola(
-    num = 8,
+    num=10,
     nombre="reanudar",
     descripcion="Reanuda el sistema tras un pausar.",
     handler=_handler,

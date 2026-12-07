@@ -58,7 +58,10 @@ public class MoverCamaraWASD : MonoBehaviour
         if (dir.x != 0 ||
             dir.y != 0)
         {
-            // TODO: llamar a la funcion que corta que la camara persiga a un elemento
+            if (TryGetComponent<CamaraLogica>(out var camLogica))
+            {
+                camLogica.DejarDeSeguirConCamara();
+            }
         }
         transform.position += Time.deltaTime * velocidad * dir;
 

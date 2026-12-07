@@ -6,9 +6,11 @@ no toca el .proto ni el servicer: solo un módulo aquí + su alta.
 """
 
 from Infraestructura.Gestores.Mundo.LogicaMundo.ComandosConsola import (
+    cambiar_atmosfera,
     obtener_elemento,
 )
 
 COMANDOS_CONSOLA = {
     obtener_elemento.TIPO: obtener_elemento,
+    cambiar_atmosfera.TIPO: cambiar_atmosfera,
 }

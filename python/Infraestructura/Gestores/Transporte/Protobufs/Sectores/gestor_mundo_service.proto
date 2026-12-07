@@ -20,6 +20,7 @@ service GestorMundoService {
   rpc Pause              (PauseRequest)                   returns (common.Ack);
   rpc Resume             (ResumeRequest)                  returns (common.Ack);
   rpc AdvanceTick        (AdvanceTickRequest)             returns (common.Ack);
+  rpc SetTickRate        (SetTickRateRequest)             returns (common.Ack);
   rpc TriggerDeepSave    (TriggerDeepSaveRequest)         returns (TriggerDeepSaveResponse);
 }
 
@@ -56,6 +57,10 @@ message ComandoConsolaResponse {
 }
 message SetStepModeRequest {
   bool activar = 1;
+}
+
+message SetTickRateRequest {
+  int32 ticks_per_second = 1;
 }
 
 message AdvanceTickRequest {}

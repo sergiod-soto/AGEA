@@ -68,6 +68,7 @@ from Infraestructura.Gestores.Transporte.Proto_Generated import (
 )
 from Infraestructura.Gestores.Transporte.celda_atmosfera_proto import (
     a_proto,
+    aplicar_estado_simulado,
     desde_proto,
     estado_desde_proto,
 )
@@ -407,6 +408,18 @@ class Sector:
         """Fase 0: aplica los parches de terreno que Logica (gold) ha cambiado
         desde el tick anterior. Solo copia los campos de _CAMPOS_PATCH_PERMITIDOS.
         Una celda ausente es fatal: el Gestor solo manda las de este Sector."""
+        if cells:
+            print(
+                f"[SECTOR ({self._col},{self._row})] Tick {tick_id}: Aplicando {len(cells)} parches de atmósfera",
+                flush=True,
+            )
+            logger.info(
+                "Sector (%d,%d) tick %d: aplicando %d parches de atmósfera",
+                self._col,
+                self._row,
+                tick_id,
+                len(cells),
+            )
         for cell in cells:
             celda = self._atmosfera.get(cell.pos.x, cell.pos.y)
             if celda is None:
@@ -414,12 +427,9 @@ class Sector:
                     f"Parche para la celda de atmósfera {(cell.pos.x, cell.pos.y)} "
                     "que este Sector no tiene."
                 )
-            celda.aplicar_patch(
-                {
-                    "viento_objetivo": Vector2(
-                        cell.viento_objetivo.x, cell.viento_objetivo.y
-                    )
-                }
+            aplicar_estado_simulado(cell, celda)
+            celda.viento_objetivo = Vector2(
+                cell.viento_objetivo.x, cell.viento_objetivo.y
             )
 
     def _validar_escala_atmosfera(self) -> None:

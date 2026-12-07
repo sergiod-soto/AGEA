@@ -116,3 +116,41 @@ async def test_ejecutar_handler_que_lanza_excepcion_devuelve_error_de_puente():
     assert ok is False
     assert "boom" in error
     assert payload == b""
+
+
+
+@pytest.mark.integration
+async def test_ejecutar_set_tick_rate_activa_y_desactiva_maxima_velocidad():
+    ticks_recibidos = []
+
+    async def fake_set_tick_rate(rate):
+        ticks_recibidos.append(rate)
+        return True, ""
+
+    clientes = _clientes(gestor_mundo={"set_tick_rate": fake_set_tick_rate})
+    logica = ComunicacionesRemoto(clientes)
+
+    from Infraestructura.Gestores.Transporte.Proto_Generated.Sectores import (
+        gestor_mundo_service_pb2 as sector_pb,
+    )
+
+    # 1. Poner velocidad máxima (0 ticks_per_second)
+    req_max = sector_pb.SetTickRateRequest(ticks_per_second=0)
+    ok, error, payload = await logica.ejecutar(
+        "GESTOR_MUNDO", "SetTickRate", req_max.SerializeToString()
+    )
+    assert ok is True
+    ack = common_pb2.Ack()
+    ack.ParseFromString(payload)
+    assert ack.ok is True
+    assert ticks_recibidos[-1] == 0
+    assert logica._foco._maxima_velocidad is True
+
+    # 2. Restablecer a 1 tick por segundo
+    req_1x = sector_pb.SetTickRateRequest(ticks_per_second=1)
+    ok, error, payload = await logica.ejecutar(
+        "GESTOR_MUNDO", "SetTickRate", req_1x.SerializeToString()
+    )
+    assert ok is True
+    assert ticks_recibidos[-1] == 1
+    assert logica._foco._maxima_velocidad is False

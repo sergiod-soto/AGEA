@@ -1,6 +1,44 @@
-
-
 from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.elementos import Nodo
+
+COSTES_LIBRERIAS: dict[str, float] = {
+    #
+    # Numéricas
+    "numpy": 1.0,
+    "scipy": 1.0,
+    #
+    # Datos
+    "pandas": 1.0,
+    "polars": 1.0,
+    #
+    # Aprendizaje
+    "sklearn": 1.0,
+    "keras": 1.0,
+    "torch": 1.0,
+    #
+    # Percepción
+    "cv2": 1.0,
+    "PIL": 1.0,
+    #
+    # Lenguaje
+    "nltk": 1.0,
+    "spacy": 1.0,
+    #
+    # Interacción
+    "flask": 1.0,
+    "fastapi": 1.0,
+    "requests": 1.0,
+    #
+    # Sistema
+    "pathlib": 1.0,
+    "subprocess": 1.0,
+    "logging": 1.0,
+    #
+    # Seguridad
+    "hashlib": 1.0,
+    "secrets": 1.0,
+    "jwt": 1.0,
+    #
+}
 
 
 def _libreria():
@@ -64,7 +102,9 @@ def _libreriaScipy():
 
 
 def _scipyFunciones():
-    from base_gramatica import _argumentos
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _argumentos,
+    )
 
     return Nodo(
         "_scipyFunciones",
@@ -86,7 +126,10 @@ def _scipyFunciones():
 
 
 def _scipyOptimizacion():
-    from base_gramatica import _argumentos, _variable
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _argumentos,
+        _variable,
+    )
 
     return Nodo(
         "_scipyOptimizacion",
@@ -108,10 +151,10 @@ def _numpyAtributos():
         [
             Nodo.Eleccion(
                 [
-                    "np.pi",
-                    "np.inf",
-                    "np.nan",
-                    "np.e",
+                    "numpy.pi",
+                    "numpy.inf",
+                    "numpy.nan",
+                    "numpy.e",
                 ]
             )
         ],
@@ -134,19 +177,21 @@ def _numpyFunciones():
 
 
 def _numpyFuncionesArray():
-    from base_gramatica import _argumentos
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _argumentos,
+    )
 
     return Nodo(
         "_numpyFuncionesArray",
         [
             Nodo.Eleccion(
                 [
-                    ["np.array(", _argumentos, ")"],
-                    ["np.zeros(", _argumentos, ")"],
-                    ["np.ones(", _argumentos, ")"],
-                    ["np.arange(", _argumentos, ")"],
-                    ["np.linspace(", _argumentos, ")"],
-                    ["np.reshape(", _argumentos, ")"],
+                    ["numpy.array(", _argumentos, ")"],
+                    ["numpy.zeros(", _argumentos, ")"],
+                    ["numpy.ones(", _argumentos, ")"],
+                    ["numpy.arange(", _argumentos, ")"],
+                    ["numpy.linspace(", _argumentos, ")"],
+                    ["numpy.reshape(", _argumentos, ")"],
                 ]
             )
         ],
@@ -154,18 +199,20 @@ def _numpyFuncionesArray():
 
 
 def _numpyFuncionesOperacion():
-    from base_gramatica import _argumentos
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _argumentos,
+    )
 
     return Nodo(
         "_numpyFuncionesOperacion",
         [
             Nodo.Eleccion(
                 [
-                    ["np.dot(", _argumentos, ")"],
-                    ["np.transpose(", _argumentos, ")"],
-                    ["np.concatenate(", _argumentos, ")"],
-                    ["np.linalg.inv(", _argumentos, ")"],
-                    ["np.linalg.eigvals(", _argumentos, ")"],
+                    ["numpy.dot(", _argumentos, ")"],
+                    ["numpy.transpose(", _argumentos, ")"],
+                    ["numpy.concatenate(", _argumentos, ")"],
+                    ["numpy.linalg.inv(", _argumentos, ")"],
+                    ["numpy.linalg.eigvals(", _argumentos, ")"],
                 ]
             )
         ],
@@ -173,19 +220,21 @@ def _numpyFuncionesOperacion():
 
 
 def _numpyFuncionesEstadistica():
-    from base_gramatica import _argumentos
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _argumentos,
+    )
 
     return Nodo(
         "_numpyFuncionesEstadistica",
         [
             Nodo.Eleccion(
                 [
-                    ["np.mean(", _argumentos, ")"],
-                    ["np.std(", _argumentos, ")"],
-                    ["np.min(", _argumentos, ")"],
-                    ["np.max(", _argumentos, ")"],
-                    ["np.sum(", _argumentos, ")"],
-                    ["np.median(", _argumentos, ")"],
+                    ["numpy.mean(", _argumentos, ")"],
+                    ["numpy.std(", _argumentos, ")"],
+                    ["numpy.min(", _argumentos, ")"],
+                    ["numpy.max(", _argumentos, ")"],
+                    ["numpy.sum(", _argumentos, ")"],
+                    ["numpy.median(", _argumentos, ")"],
                 ]
             )
         ],
@@ -208,7 +257,9 @@ def _numpyFuncionalidades():
 
 
 def _numpyNormalizacion():
-    from base_gramatica import _variable
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _variable,
+    )
 
     return Nodo(
         "_numpyNormalizacion",
@@ -216,9 +267,9 @@ def _numpyNormalizacion():
             _variable,
             " = (",
             _variable,
-            " - np.mean(",
+            " - numpy.mean(",
             _variable,
-            ")) / np.std(",
+            ")) / numpy.std(",
             _variable,
             ")\n",
         ],
@@ -226,13 +277,15 @@ def _numpyNormalizacion():
 
 
 def _numpyProductoMatricial():
-    from base_gramatica import _variable
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _variable,
+    )
 
     return Nodo(
         "_numpyProductoMatricial",
         [
             _variable,
-            " = np.dot(",
+            " = numpy.dot(",
             _variable,
             ", ",
             _variable,
@@ -242,19 +295,21 @@ def _numpyProductoMatricial():
 
 
 def _numpyEstadisticaCompleta():
-    from base_gramatica import _variable
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _variable,
+    )
 
     return Nodo(
         "_numpyEstadisticaCompleta",
         [
             _variable,
-            ' = {"mean": np.mean(',
+            ' = {"mean": numpy.mean(',
             _variable,
-            '), "std": np.std(',
+            '), "std": numpy.std(',
             _variable,
-            '), "min": np.min(',
+            '), "min": numpy.min(',
             _variable,
-            '), "max": np.max(',
+            '), "max": numpy.max(',
             _variable,
             ")}\n",
         ],
@@ -276,7 +331,9 @@ def _libreriaPandas():
 
 
 def _pandasCreacion():
-    from base_gramatica import _argumentos
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _argumentos,
+    )
 
     return Nodo(
         "_pandasCreacion",
@@ -295,7 +352,10 @@ def _pandasCreacion():
 
 
 def _pandasOperacion():
-    from base_gramatica import _argumentos, _variable
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _argumentos,
+        _variable,
+    )
 
     return Nodo(
         "_pandasOperacion",
@@ -315,7 +375,10 @@ def _pandasOperacion():
 
 
 def _pandasAgregacion():
-    from base_gramatica import _argumentos, _variable
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _argumentos,
+        _variable,
+    )
 
     return Nodo(
         "_pandasAgregacion",
@@ -349,7 +412,9 @@ def _libreriaPolars():
 
 
 def _polarsCreacion():
-    from base_gramatica import _argumentos
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _argumentos,
+    )
 
     return Nodo(
         "_polarsCreacion",
@@ -367,7 +432,10 @@ def _polarsCreacion():
 
 
 def _polarsOperacion():
-    from base_gramatica import _argumentos, _variable
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _argumentos,
+        _variable,
+    )
 
     return Nodo(
         "_polarsOperacion",
@@ -422,7 +490,10 @@ def _libreriaSklearn():
 
 
 def _sklearnModelos():
-    from base_gramatica import _argumentos, _variable
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _argumentos,
+        _variable,
+    )
 
     return Nodo(
         "_sklearnModelos",
@@ -476,7 +547,10 @@ def _sklearnModelos():
 
 
 def _sklearnPreprocesado():
-    from base_gramatica import _argumentos, _variable
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _argumentos,
+        _variable,
+    )
 
     return Nodo(
         "_sklearnPreprocesado",
@@ -509,7 +583,10 @@ def _sklearnPreprocesado():
 
 
 def _sklearnEvaluacion():
-    from base_gramatica import _argumentos, _variable
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _argumentos,
+        _variable,
+    )
 
     return Nodo(
         "_sklearnEvaluacion",
@@ -540,7 +617,10 @@ def _libreriaKeras():
 
 
 def _kerasModelo():
-    from base_gramatica import _argumentos, _variable
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _argumentos,
+        _variable,
+    )
 
     return Nodo(
         "_kerasModelo",
@@ -556,7 +636,10 @@ def _kerasModelo():
 
 
 def _kerasCapas():
-    from base_gramatica import _argumentos, _variable
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _argumentos,
+        _variable,
+    )
 
     return Nodo(
         "_kerasCapas",
@@ -575,15 +658,19 @@ def _kerasCapas():
 
 
 def _kerasEntrenamiento():
-    from base_gramatica import _argumentos, _variable
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _argumentos,
+        _dato,
+        _variable,
+    )
 
     return Nodo(
         "_kerasEntrenamiento",
         [
             Nodo.Eleccion(
                 [
-                    [_variable, ".compile(optimizer=Adam(), loss=", _argumentos, ")\n"],
-                    [_variable, ".compile(optimizer=SGD(), loss=", _argumentos, ")\n"],
+                    [_variable, ".compile(optimizer=Adam(), loss=", _dato, ")\n"],
+                    [_variable, ".compile(optimizer=SGD(), loss=", _dato, ")\n"],
                     [_variable, ".fit(", _argumentos, ")\n"],
                     [_variable, " = ", _variable, ".predict(", _argumentos, ")\n"],
                 ]
@@ -604,7 +691,10 @@ def _libreriaTorch():
 
 
 def _torchTensores():
-    from base_gramatica import _argumentos, _variable
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _argumentos,
+        _variable,
+    )
 
     return Nodo(
         "_torchTensores",
@@ -623,7 +713,9 @@ def _torchTensores():
 
 
 def _torchRed():
-    from base_gramatica import _argumentos
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _argumentos,
+    )
 
     return Nodo(
         "_torchRed",
@@ -644,7 +736,10 @@ def _torchRed():
 
 
 def _torchEntrenamiento():
-    from base_gramatica import _argumentos, _variable
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _argumentos,
+        _variable,
+    )
 
     return Nodo(
         "_torchEntrenamiento",
@@ -679,7 +774,10 @@ def _libreriaOpencv():
 
 
 def _opencvIO():
-    from base_gramatica import _argumentos, _variable
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _argumentos,
+        _variable,
+    )
 
     return Nodo(
         "_opencvIO",
@@ -697,7 +795,10 @@ def _opencvIO():
 
 
 def _opencvTransformacion():
-    from base_gramatica import _argumentos, _variable
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _argumentos,
+        _variable,
+    )
 
     return Nodo(
         "_opencvTransformacion",
@@ -716,7 +817,10 @@ def _opencvTransformacion():
 
 
 def _opencvDeteccion():
-    from base_gramatica import _argumentos, _variable
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _argumentos,
+        _variable,
+    )
 
     return Nodo(
         "_opencvDeteccion",
@@ -745,7 +849,10 @@ def _libreriaPillow():
 
 
 def _pillowIO():
-    from base_gramatica import _argumentos, _variable
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _argumentos,
+        _variable,
+    )
 
     return Nodo(
         "_pillowIO",
@@ -762,7 +869,10 @@ def _pillowIO():
 
 
 def _pillowTransformacion():
-    from base_gramatica import _argumentos, _variable
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _argumentos,
+        _variable,
+    )
 
     return Nodo(
         "_pillowTransformacion",
@@ -797,7 +907,10 @@ def _libreriaNltk():
 
 
 def _nltkTokenizacion():
-    from base_gramatica import _argumentos, _variable
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _argumentos,
+        _variable,
+    )
 
     return Nodo(
         "_nltkTokenizacion",
@@ -814,7 +927,10 @@ def _nltkTokenizacion():
 
 
 def _nltkAnalisis():
-    from base_gramatica import _argumentos, _variable
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _argumentos,
+        _variable,
+    )
 
     return Nodo(
         "_nltkAnalisis",
@@ -841,7 +957,10 @@ def _libreriaSpacy():
 
 
 def _spacyProcesado():
-    from base_gramatica import _argumentos, _variable
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _argumentos,
+        _variable,
+    )
 
     return Nodo(
         "_spacyProcesado",
@@ -859,7 +978,9 @@ def _spacyProcesado():
 
 
 def _spacyEntidades():
-    from base_gramatica import _variable
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _variable,
+    )
 
     return Nodo(
         "_spacyEntidades",
@@ -902,7 +1023,10 @@ def _libreriaFlask():
 
 
 def _flaskApp():
-    from base_gramatica import _argumentos, _variable
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _argumentos,
+        _variable,
+    )
 
     return Nodo(
         "_flaskApp",
@@ -918,16 +1042,27 @@ def _flaskApp():
 
 
 def _flaskRutas():
-    from base_gramatica import _argumentos, _variable
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _argumentos,
+        _declaracionFuncionNormal,
+        _variable,
+    )
 
     return Nodo(
         "_flaskRutas",
         [
             Nodo.Eleccion(
                 [
-                    ["@", _variable, ".route(", _argumentos, ")\n"],
-                    ["return jsonify(", _argumentos, ")\n"],
-                    ["return render_template(", _argumentos, ")\n"],
+                    [
+                        "@",
+                        _variable,
+                        ".route(",
+                        _argumentos,
+                        ")\n",
+                        _declaracionFuncionNormal,
+                    ],
+                    [_variable, " = jsonify(", _argumentos, ")\n"],
+                    [_variable, " = render_template(", _argumentos, ")\n"],
                     [_variable, " = request.json\n"],
                     [_variable, " = request.args.get(", _argumentos, ")\n"],
                 ]
@@ -948,7 +1083,10 @@ def _libreriaFastapi():
 
 
 def _fastapiApp():
-    from base_gramatica import _argumentos, _variable
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _dato,
+        _variable,
+    )
 
     return Nodo(
         "_fastapiApp",
@@ -956,8 +1094,8 @@ def _fastapiApp():
             Nodo.Eleccion(
                 [
                     [_variable, " = FastAPI()\n"],
-                    ["raise HTTPException(status_code=", _argumentos, ")\n"],
-                    ["return JSONResponse(content=", _argumentos, ")\n"],
+                    ["raise HTTPException(status_code=", _dato, ")\n"],
+                    [_variable, " = JSONResponse(content=", _dato, ")\n"],
                 ]
             )
         ],
@@ -965,17 +1103,49 @@ def _fastapiApp():
 
 
 def _fastapiRutas():
-    from base_gramatica import _argumentos, _variable
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _argumentos,
+        _declaracionFuncionAsincrona,
+        _variable,
+    )
 
     return Nodo(
         "_fastapiRutas",
         [
             Nodo.Eleccion(
                 [
-                    ["@", _variable, ".get(", _argumentos, ")\n"],
-                    ["@", _variable, ".post(", _argumentos, ")\n"],
-                    ["@", _variable, ".put(", _argumentos, ")\n"],
-                    ["@", _variable, ".delete(", _argumentos, ")\n"],
+                    [
+                        "@",
+                        _variable,
+                        ".get(",
+                        _argumentos,
+                        ")\n",
+                        _declaracionFuncionAsincrona,
+                    ],
+                    [
+                        "@",
+                        _variable,
+                        ".post(",
+                        _argumentos,
+                        ")\n",
+                        _declaracionFuncionAsincrona,
+                    ],
+                    [
+                        "@",
+                        _variable,
+                        ".put(",
+                        _argumentos,
+                        ")\n",
+                        _declaracionFuncionAsincrona,
+                    ],
+                    [
+                        "@",
+                        _variable,
+                        ".delete(",
+                        _argumentos,
+                        ")\n",
+                        _declaracionFuncionAsincrona,
+                    ],
                 ]
             )
         ],
@@ -993,7 +1163,10 @@ def _libreriaRequests():
 
 
 def _requestsLlamadas():
-    from base_gramatica import _argumentos, _variable
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _argumentos,
+        _variable,
+    )
 
     return Nodo(
         "_requestsLlamadas",
@@ -1011,7 +1184,10 @@ def _requestsLlamadas():
 
 
 def _requestsSesion():
-    from base_gramatica import _argumentos, _variable
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _argumentos,
+        _variable,
+    )
 
     return Nodo(
         "_requestsSesion",
@@ -1046,7 +1222,11 @@ def _libreriaPathlib():
 
 
 def _pathlibRutas():
-    from base_gramatica import _argumentos, _variable
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _argumentos,
+        _dato,
+        _variable,
+    )
 
     return Nodo(
         "_pathlibRutas",
@@ -1056,7 +1236,7 @@ def _pathlibRutas():
                     [_variable, " = Path(", _argumentos, ")\n"],
                     [_variable, " = Path.cwd()\n"],
                     [_variable, " = Path.home()\n"],
-                    [_variable, " = ", _variable, " / ", _argumentos, "\n"],
+                    [_variable, " = ", _variable, " / ", _dato, "\n"],
                 ]
             )
         ],
@@ -1064,7 +1244,10 @@ def _pathlibRutas():
 
 
 def _pathlibOperaciones():
-    from base_gramatica import _argumentos, _variable
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _argumentos,
+        _variable,
+    )
 
     return Nodo(
         "_pathlibOperaciones",
@@ -1084,7 +1267,10 @@ def _pathlibOperaciones():
 
 
 def _libreriaSubprocess():
-    from base_gramatica import _argumentos, _variable
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _argumentos,
+        _variable,
+    )
 
     return Nodo(
         "_libreriaSubprocess",
@@ -1092,12 +1278,7 @@ def _libreriaSubprocess():
             Nodo.Import(None, ["subprocess"]),
             Nodo.Eleccion(
                 [
-                    [
-                        _variable,
-                        " = subprocess.run(",
-                        _argumentos,
-                        ", capture_output=True)\n",
-                    ],
+                    [_variable, " = subprocess.run(", _argumentos, ")\n"],
                     [_variable, " = subprocess.Popen(", _argumentos, ")\n"],
                     [_variable, " = subprocess.check_output(", _argumentos, ")\n"],
                 ]
@@ -1114,7 +1295,10 @@ def _libreriaLogging():
 
 
 def _loggingConfig():
-    from base_gramatica import _argumentos, _variable
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _argumentos,
+        _variable,
+    )
 
     return Nodo(
         "_loggingConfig",
@@ -1131,7 +1315,9 @@ def _loggingConfig():
 
 
 def _loggingUso():
-    from base_gramatica import _argumentos
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _argumentos,
+    )
 
     return Nodo(
         "_loggingUso",
@@ -1156,7 +1342,10 @@ def _libreriaSeguridad():
 
 
 def _libreriaHashlib():
-    from base_gramatica import _argumentos, _variable
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _argumentos,
+        _variable,
+    )
 
     return Nodo(
         "_libreriaHashlib",
@@ -1175,7 +1364,10 @@ def _libreriaHashlib():
 
 
 def _libreriaSecrets():
-    from base_gramatica import _argumentos, _variable
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _argumentos,
+        _variable,
+    )
 
     return Nodo(
         "_libreriaSecrets",
@@ -1194,7 +1386,10 @@ def _libreriaSecrets():
 
 
 def _libreriaJwt():
-    from base_gramatica import _argumentos, _variable
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+        _argumentos,
+        _variable,
+    )
 
     return Nodo(
         "_libreriaJwt",
