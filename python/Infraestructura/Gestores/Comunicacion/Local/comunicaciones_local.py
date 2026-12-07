@@ -264,8 +264,13 @@ class ComunicacionesLocal:
         return resp.payload
 
     async def ejecutar_comando_consola_logica(self, tipo: str, request_msg) -> bytes:
+        payload = (
+            request_msg
+            if isinstance(request_msg, bytes)
+            else request_msg.SerializeToString()
+        )
         req = logica_pb.ComandoConsolaRequest(
-            tipo=tipo, payload=request_msg.SerializeToString()
+            tipo=tipo, payload=payload
         )
         raw = await self._ejecutar(bridge_pb.LOGICA_MUNDO, "ComandoConsola", req)
         resp = logica_pb.ComandoConsolaResponse()
@@ -301,6 +306,34 @@ class ComunicacionesLocal:
         resp = logica_pb.ObtenerElementoResponse()
         resp.ParseFromString(raw)
         return resp.ok, resp.error, resp.datos
+
+    async def cambiar_atmosfera(
+        self,
+        pos: tuple[int, int] | None = None,
+        patch: dict | None = None,
+        max_pos: tuple[int, int] | None = None,
+        todo_el_mapa: bool = False,
+    ) -> tuple[bool, str, int]:
+        """
+        Modifica valores atmosféricos en todo el mapa, una celda o región de celdas.
+        Devuelve (ok, error, celdas_actualizadas).
+        """
+        import json
+
+        data = {
+            "pos": list(pos) if pos is not None else None,
+            "max_pos": list(max_pos) if max_pos is not None else None,
+            "patch": patch or {},
+            "todo_el_mapa": todo_el_mapa,
+        }
+        try:
+            raw = await self.ejecutar_comando_consola_logica(
+                "CambiarAtmosfera", json.dumps(data).encode("utf-8")
+            )
+            res = json.loads(raw.decode("utf-8"))
+            return res.get("ok", True), res.get("error", ""), res.get("celdas_actualizadas", 0)
+        except Exception as exc:
+            return False, str(exc), 0
 
     async def set_step_mode(self, activar: bool) -> tuple[bool, str]:
         try:

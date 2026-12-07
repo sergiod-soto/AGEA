@@ -1,0 +1,238 @@
+# Tests/Entities/Elementos/Bot/test_epigenetica.py
+
+from __future__ import annotations
+
+import random
+
+import pytest
+
+from Core.Entities.Elementos.Simples.Bot.ADN.epigenetica import (
+    COSTE_REMODELACION,
+    COSTE_REPROGRAMACION,
+    MAX_CAMBIOS_POR_TICK,
+    NUM_CANALES,
+    Epigenoma,
+)
+from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    _codigo,
+    _condicion,
+)
+from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.elementos import Genoma, Nodo
+from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.epigenetica_gramatica import (
+    envolver_codigo_hgt,
+)
+from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.inyeccion import (
+    _codigoInyectado,
+    _importsHardCoded,
+)
+
+
+def test_estado_inicial_y_tolerancia_indices():
+    epi = Epigenoma()
+    assert epi.num_canales == NUM_CANALES == 8
+    assert all(epi.activo(c) for c in range(NUM_CANALES))
+    assert epi.ratio_canales_activos() == pytest.approx(1.0)
+    # Índices inválidos no lanzan excepción
+    assert epi.activo(-1) is False
+    assert epi.activo(999) is False
+    assert epi.nivel(999) == 0.0
+    assert epi.silenciar(999) is False
+    assert epi.activar(-5) is False
+
+
+def test_inercia_limite_por_tick_y_coste_energetico():
+    energia = 2.5
+
+    def cobrar(cantidad: float) -> bool:
+        nonlocal energia
+        if energia < cantidad:
+            return False
+        energia -= cantidad
+        return True
+
+    epi = Epigenoma(consumir_energia=cobrar)
+    assert epi.silenciar(2) is True
+    assert epi.silenciar(2) is True
+    # Tercera llamada excede energía disponible (0.5 < 1.0)
+    assert epi.silenciar(2) is False
+    assert energia == pytest.approx(0.5)
+    assert epi.tick() == pytest.approx(2.0 * COSTE_REMODELACION)
+
+    # Comprobar límite MAX_CAMBIOS_POR_TICK sin restricción de energía
+    epi_libre = Epigenoma()
+    exitos = [epi_libre.silenciar(0) for _ in range(MAX_CAMBIOS_POR_TICK + 3)]
+    assert sum(exitos) == MAX_CAMBIOS_POR_TICK
+    assert epi_libre.tick() == pytest.approx(MAX_CAMBIOS_POR_TICK * COSTE_REMODELACION)
+
+
+def test_histeresis_y_memoria_celular_biestable():
+    epi = Epigenoma()
+    # Silenciar canal 3 hasta cruzar UMBRAL_SILENCIO (0.20)
+    for _ in range(6):
+        epi.silenciar(3)
+        epi.tick(nivel_estres=0.0)
+    assert epi.activo(3) is False
+    assert epi.nivel(3) <= 0.20
+
+    # Sin señal externa, la biestabilidad mantiene el canal atrapado en el pozo silenciado
+    for _ in range(50):
+        epi.tick(nivel_estres=0.0)
+    assert epi.activo(3) is False
+    assert epi.nivel(3) < 0.10
+
+    # Desde un estado intermedio bajo (< 0.5), la biestabilidad empuja hacia abajo por sí sola
+    epi.marcas[4] = 0.30
+    for _ in range(100):
+        epi.tick(nivel_estres=0.0)
+    assert epi.nivel(4) < 0.20
+    assert epi.activo(4) is False
+
+    # Histéresis: subir a la banda intermedia (0.20 < m < 0.35) NO reactiva un canal apagado
+    epi.marcas[3] = 0.28
+    epi._actualizar_activo(3)
+    assert epi.activo(3) is False
+
+    # Al cruzar 0.35 se reactiva
+    epi.marcas[3] = 0.36
+    epi._actualizar_activo(3)
+    assert epi.activo(3) is True
+
+
+def test_acoplamiento_ann_y_stats():
+    epi = Epigenoma(marcas_iniciales=[0.9, 0.05, 0.8, 0.05, 0.05, 0.05, 0.05, 0.05])
+    assert epi.canales_activos() == (0, 2)
+    assert epi.ratio_canales_activos() == pytest.approx(2 / 8)
+
+    costes = {0: 4.0, 1: 10.0, 2: 2.5, 3: 8.0}
+    # Solo pagan los clústeres 0 y 2; los silenciados pagan 0
+    assert epi.coste_neuronal_activo(costes) == pytest.approx(6.5)
+    assert epi.factor_plasticidad(1) == 0.0
+    assert epi.factor_plasticidad(0) > 0.8
+
+    # Stats físicos
+    factor_antes = epi.factor_stat("armadura")
+    for _ in range(4):
+        epi.silenciar_stat("armadura")
+        epi.tick()
+    assert epi.factor_stat("armadura") < factor_antes
+    assert epi.factor_stat("armadura", minimo=0.3) >= 0.3
+
+
+def test_reprogramacion_y_herencia_somatica_vs_germinal():
+    random.seed(42)
+    madre = Epigenoma(marcas_iniciales=[0.05, 0.95, 0.05, 0.95, 0.5, 0.5, 0.5, 0.5])
+
+    hija_somatica = Epigenoma.desde_estado(madre.heredar(reprogramar_germinal=False))
+    hija_germinal = Epigenoma.desde_estado(madre.heredar(reprogramar_germinal=True))
+
+    # Mitosis somática conserva la diferenciación (canal 0 sigue apagado, canal 1 encendido)
+    assert hija_somatica.activo(0) is False
+    assert hija_somatica.activo(1) is True
+    # Reprogramación germinal acerca todos los canales al basal (0.5 -> activos)
+    assert hija_germinal.activo(0) is True
+    assert hija_germinal.nivel(0) > hija_somatica.nivel(0)
+
+    # Reprogramar in-situ cuesta COSTE_REPROGRAMACION
+    assert madre.reprogramar(fuerza=1.0) is True
+    assert madre.tick() == pytest.approx(COSTE_REPROGRAMACION)
+    assert madre.nivel(0) == pytest.approx(0.5)
+
+
+def test_cuarentena_hgt_y_despertar_por_estres():
+    random.seed(7)
+    epi = Epigenoma()
+    marca = epi.registrar_cuarentena(id_bloque=101, defensa_inmune=0.9)
+    assert marca == pytest.approx(0.1)
+    assert epi.bloque_hgt_activo(101) is False
+    assert epi.bloque_hgt_activo(999) is True  # bloque no en cuarentena
+
+    # Bajo estrés severo sostenido, la metilación cede y el bloque despierta
+    for _ in range(30):
+        epi.tick(nivel_estres=0.95)
+    assert epi.bloque_hgt_activo(101) is True
+
+    # Helper de envoltura de código HGT
+    envuelto = envolver_codigo_hgt("x = 1\ny = 2\n", id_bloque=101)
+    assert envuelto.startswith("if epi.bloque_hgt_activo(101):\n")
+    assert "\tx = 1\n\ty = 2\n" in envuelto
+
+    epi.liberar_cuarentena(101)
+    assert 101 not in epi.cuarentena
+
+
+# CAMBIO (IdentificadorSeguro): al eliminar el prefijo fijo `v_`, las variables
+# de prueba vuelven a ser `a1` y `e2` (solo las palabras reservadas reciben `_`).
+def test_compilacion_diferenciacion_clones_con_mismo_adn():
+    """
+    Mismo ADN compilado para dos bots clones (madre vs. hija diferenciada):
+    - En la madre (canal 3 ON), el bloque epigenético ejecuta `a1 = 5`.
+    - En la hija diferenciada (canal 3 OFF heredado vía Genoma), el mismo
+      código salta el bloque y solo ejecuta `e2 = 9`.
+    """
+    raiz = Nodo("_prog_test", [_importsHardCoded, _codigoInyectado, _codigo])
+
+    # En _codigo: índice 10 = _epigenetica -> 0 (_bloqueEpigenetico) -> canal 3
+    # interior: 1 (_asignacion) -> 0 (simple) a1 = 5 (integer: rama 1 -> digitoNoCero[4]='5' -> stop 1), 1 (_stop)
+    # exterior: 0 (seguir) -> 1 (_asignacion) -> 0 (simple) e2 = 9 (integer: rama 1 -> digitoNoCero[8]='9' -> stop 1), 1 (_stop)
+    adn = [
+        10, 0, 3,
+        1, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 1, 4, 1,
+        1,
+        0,
+        1, 0, 0, 0, 1, 1, 2, 1, 0, 0, 0, 0, 1, 8, 1,
+        1,
+    ]
+
+    # Bot 1: inicial (basal -> canal 3 activo)
+    g1 = Genoma.desde_lista(adn)
+    codigo1 = raiz.compilar(g1)
+    assert g1._dna.elementos_restantes() == 0
+    assert "epi = Epigenoma()" in codigo1
+
+    ns1: dict = {}
+    exec(g1.contexto.get_imports() + "\n" + codigo1, ns1)
+    assert ns1["a1"] == 5
+    assert ns1["e2"] == 9
+
+    # Bot 2: hija con canal 3 silenciado heredado (sin consumir ningún bit extra de ADN)
+    madre_diferenciada = Epigenoma(marcas_iniciales=[0.5, 0.5, 0.5, 0.02, 0.5, 0.5, 0.5, 0.5])
+    estado_hija = madre_diferenciada.heredar(reprogramar_germinal=False, ruido=0.0)
+
+    g2 = Genoma.desde_lista(adn, estado_epigenetico=estado_hija)
+    codigo2 = raiz.compilar(g2)
+    assert g2._dna.elementos_restantes() == 0
+    assert "epi = Epigenoma.desde_estado(" in codigo2
+
+    ns2: dict = {}
+    exec(g2.contexto.get_imports() + "\n" + codigo2, ns2)
+    assert "a1" not in ns2  # bloque silenciado no se ejecutó
+    assert ns2["e2"] == 9   # código constitutivo sí se ejecutó
+    assert ns2["epi"].activo(3) is False
+
+
+def test_condicion_epigenetica_en_gramatica():
+    # En _condicion: índice 8 = _condicionEpigenetica -> canal 5
+    adn = [8, 5]
+    g = Genoma.desde_lista(adn)
+    expr = _condicion().compilar(g)
+    assert g._dna.elementos_restantes() == 0
+    assert expr == "epi.activo(5)"
+
+
+def test_identificador_seguro_y_ambito_reservados():
+    g = Genoma.desde_lista([])
+    assert Nodo("_t", [Nodo.IdentificadorSeguro("if")]).compilar(g) == "if_"
+    assert Nodo("_t", [Nodo.IdentificadorSeguro("self")]).compilar(g) == "self"
+    assert Nodo("_t", [Nodo.IdentificadorSeguro("math")]).compilar(g) == "math"
+
+    firma = Nodo(
+        "_firma",
+        [
+            Nodo.AmbitoNombres(
+                [Nodo.NombreUnico("self"), ", ", Nodo.NombreUnico("x"), ", ", Nodo.NombreUnico("x")],
+                reservados=("self",),
+            )
+        ],
+    ).compilar(g)
+    assert firma == "self_2, x, x_2"
+    assert g.contexto.pila_nombres == []

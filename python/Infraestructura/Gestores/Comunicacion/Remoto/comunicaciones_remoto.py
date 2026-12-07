@@ -42,6 +42,7 @@ class ComunicacionesRemoto:
         # Una única instancia por proceso: es el estado compartido de
         # "qué se está mostrando ahora", no algo por suscriptor.
         self._foco = FocoBroadcaster(clientes)
+        self._clientes.foco = self._foco
 
     async def ejecutar(
         self, componente: str, operacion: str, payload: bytes

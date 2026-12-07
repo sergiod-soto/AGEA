@@ -357,6 +357,8 @@ class GestorMundo:
                 sobrante = self._tick_interval - elapsed
                 if sobrante > 0:
                     await asyncio.sleep(sobrante)
+            else:
+                await asyncio.sleep(0)
 
     def _escalar_fatal(self, exc: ErrorFatal) -> None:
         """Para caminos fuera de run_loop (resume() desde el servicer, tareas
@@ -409,6 +411,21 @@ class GestorMundo:
             self.gestor_hidrografico.preparar_tick(
                 tick_id=self._tick_id,
                 datos_atmosfera=self._estado_atmosfera,
+            )
+
+        if parches:
+            resumen = ", ".join(f"({c.pos.x},{c.pos.y})" for c in parches[:5])
+            if len(parches) > 5:
+                resumen += f" ... (+{len(parches)-5} más)"
+            print(
+                f"[GESTOR_MUNDO] Tick {self._tick_id}: Distribuyendo {len(parches)} parches de atmósfera a sectores: {resumen}",
+                flush=True,
+            )
+            logger.info(
+                "Tick %d, fase 0: distribuyendo %d parches de atmósfera en %s",
+                self._tick_id,
+                len(parches),
+                resumen,
             )
 
         parches_por_sector: dict[tuple[int, int], list] = {}

@@ -47,6 +47,7 @@ namespace Assets.Scripts.Core.Logica.Foco
 
         private readonly Dictionary<Vector2Int, SueloConComportamientos> _sueloPorCasilla = new();
         private readonly Dictionary<Vector2Int, List<ElementoConComportamientos>> _elementosPorCasilla = new();
+        private readonly Dictionary<long, ElementoConComportamientos> _elementosPorId = new();
         private DatosAtmosfera _atmosferaActual;
         private readonly Dictionary<string, DatosAtmosfera> _atmosferasPorRegion = new();
         public DatosTiempo TiempoActual { get; private set; }
@@ -56,6 +57,9 @@ namespace Assets.Scripts.Core.Logica.Foco
 
         public bool TryObtenerElementos(int x, int y, out List<ElementoConComportamientos> elementos) =>
             _elementosPorCasilla.TryGetValue(new Vector2Int(x, y), out elementos);
+
+        public bool TryBuscarElementoPorId(long idElemento, out ElementoConComportamientos encontrado) =>
+            _elementosPorId.TryGetValue(idElemento, out encontrado);
 
         public DatosAtmosfera ObtenerAtmosfera(int x, int y)
         {
@@ -108,19 +112,27 @@ namespace Assets.Scripts.Core.Logica.Foco
             }
 
             _elementosPorCasilla.Clear();
+            _elementosPorId.Clear();
             if (payload.Elementos != null)
             {
                 foreach (var e in payload.Elementos)
                 {
-                    if (e?.Elemento?.Casilla != null)
+                    if (e?.Elemento != null)
                     {
-                        var pos = new Vector2Int(e.Elemento.Casilla.X, e.Elemento.Casilla.Y);
-                        if (!_elementosPorCasilla.TryGetValue(pos, out var list))
+                        if (e.Elemento.IdElemento > 0)
                         {
-                            list = new List<ElementoConComportamientos>();
-                            _elementosPorCasilla[pos] = list;
+                            _elementosPorId[e.Elemento.IdElemento] = e;
                         }
-                        list.Add(e);
+                        if (e.Elemento.Casilla != null)
+                        {
+                            var pos = new Vector2Int(e.Elemento.Casilla.X, e.Elemento.Casilla.Y);
+                            if (!_elementosPorCasilla.TryGetValue(pos, out var list))
+                            {
+                                list = new List<ElementoConComportamientos>();
+                                _elementosPorCasilla[pos] = list;
+                            }
+                            list.Add(e);
+                        }
                     }
                 }
             }

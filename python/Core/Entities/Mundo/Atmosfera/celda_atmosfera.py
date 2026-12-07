@@ -4,6 +4,7 @@ import math
 
 from vectors import Vector2
 
+from Core.Fisica.termodinamica import densidad_vapor_saturacion
 from Config.parametros_simulacion import (
     ALTURA_CAPA_AIRE,
     CALOR_LATENTE_VAPORIZACION,
@@ -35,11 +36,19 @@ from Core.Entities.Elementos.Abstractos.Sistema_Atmosferico.Sistema_Derivado.hum
 
 def _validar_viento_objetivo(valor) -> None:
     """Un parche inválido debe fallar al RECIBIRSE (Logica lo devuelve como
-    (False, msg)), no en la fase 0, donde sería fatal. Se asume que Vector2
-    es una clase (isinstance); si no lo fuera, cambiar por comprobación de .x/.y."""
+    (False, msg)), no en la fase 0, donde sería fatal. Acepta Vector2, tupla/lista (x, y)
+    o dict {'x': ..., 'y': ...}."""
+    if isinstance(valor, (tuple, list)) and len(valor) == 2:
+        if not (math.isfinite(valor[0]) and math.isfinite(valor[1])):
+            raise ValueError(f"viento_objetivo debe ser finito: {valor}")
+        return
+    if isinstance(valor, dict) and "x" in valor and "y" in valor:
+        if not (math.isfinite(valor["x"]) and math.isfinite(valor["y"])):
+            raise ValueError(f"viento_objetivo debe ser finito: {valor}")
+        return
     if not isinstance(valor, Vector2):
         raise ValueError(
-            f"viento_objetivo debe ser Vector2 (recibido {type(valor).__name__})."
+            f"viento_objetivo debe ser Vector2, dict o tupla/lista (recibido {type(valor).__name__})."
         )
     if not (math.isfinite(valor.x) and math.isfinite(valor.y)):
         raise ValueError(
@@ -51,7 +60,57 @@ def _validar_viento_objetivo(valor) -> None:
 # validador. Una sola fuente de verdad: no se puede permitir un campo sin
 # decidir cómo se valida. Todo lo demás (magnitudes, cachés, radiación...)
 # tiene estado interno propio y se cambia por su método específico.
-_VALIDADORES_PATCH = {"viento_objetivo": _validar_viento_objetivo}
+def _validar_positivo(valor) -> None:
+    try:
+        v = float(valor)
+    except (TypeError, ValueError):
+        raise ValueError(f"Debe ser un número válido: {valor}")
+    if v <= 0 or not math.isfinite(v):
+        raise ValueError(f"El valor debe ser positivo (> 0): {valor}")
+
+
+def _validar_no_negativo(valor) -> None:
+    try:
+        v = float(valor)
+    except (TypeError, ValueError):
+        raise ValueError(f"Debe ser un número válido: {valor}")
+    if v < 0 or not math.isfinite(v):
+        raise ValueError(f"El valor no puede ser negativo: {valor}")
+
+
+def _validar_humedad_relativa(valor) -> None:
+    try:
+        v = float(valor)
+    except (TypeError, ValueError):
+        raise ValueError(f"Debe ser un número válido: {valor}")
+    if v < 0 or v > 100 or not math.isfinite(v):
+        raise ValueError(f"Humedad relativa debe estar en [0, 100]: {valor}")
+
+
+def _validar_viento_direccion(valor) -> None:
+    if isinstance(valor, (tuple, list)) and len(valor) == 2:
+        return
+    if isinstance(valor, dict) and "x" in valor and "y" in valor:
+        return
+    if not isinstance(valor, Vector2):
+        raise ValueError("viento_direccion debe ser Vector2, dict con x,y o tupla/lista (x, y)")
+
+
+# Lista BLANCA de campos que aplicar_patch puede cambiar, cada uno con su validador.
+_VALIDADORES_PATCH = {
+    "viento_objetivo": _validar_viento_objetivo,
+    "temperatura": _validar_positivo,
+    "temperatura_aire": _validar_positivo,
+    "temperatura_suelo": _validar_positivo,
+    "presion": _validar_positivo,
+    "nube": _validar_no_negativo,
+    "lluvia": _validar_no_negativo,
+    "humedad_absoluta": _validar_no_negativo,
+    "humedad_relativa": _validar_humedad_relativa,
+    "radiacion": _validar_no_negativo,
+    "viento_intensidad": _validar_no_negativo,
+    "viento_direccion": _validar_viento_direccion,
+}
 _CAMPOS_PATCH_PERMITIDOS = frozenset(_VALIDADORES_PATCH)
 
 
@@ -309,8 +368,65 @@ class Celda_Atmosfera:
             )
         for nombre, valor in patch.items():
             _VALIDADORES_PATCH[nombre](valor)
+
         for nombre, valor in patch.items():
-            setattr(self, nombre, valor)
+            if nombre == "viento_objetivo":
+                if isinstance(valor, (tuple, list)):
+                    self.viento_objetivo = Vector2(float(valor[0]), float(valor[1]))
+                elif isinstance(valor, dict):
+                    self.viento_objetivo = Vector2(float(valor["x"]), float(valor["y"]))
+                else:
+                    self.viento_objetivo = valor
+            elif nombre in ("temperatura", "temperatura_aire"):
+                self.temperatura.valor = float(valor)
+            elif nombre == "temperatura_suelo":
+                self.temperatura.valor_suelo = float(valor)
+            elif nombre == "presion":
+                self.presion.valor = float(valor)
+            elif nombre == "nube":
+                self.nube.valor = float(valor)
+            elif nombre == "lluvia":
+                self.lluvia.valor = float(valor)
+            elif nombre == "humedad_absoluta":
+                self.humedad_absoluta.valor = float(valor)
+            elif nombre == "humedad_relativa":
+                self.humedad_relativa.valor = float(valor)
+            elif nombre == "radiacion":
+                self.radiacion = float(valor)
+            elif nombre == "viento_intensidad":
+                self.viento.intensidad = float(valor)
+            elif nombre == "viento_direccion":
+                if isinstance(valor, (tuple, list)):
+                    self.viento.direccion = Vector2(float(valor[0]), float(valor[1]))
+                elif isinstance(valor, dict):
+                    self.viento.direccion = Vector2(float(valor["x"]), float(valor["y"]))
+                else:
+                    self.viento.direccion = valor
+
+        # Consistencia física entre humedad, nube y lluvia:
+        cap_sat = densidad_vapor_saturacion(self.temperatura.valor)
+
+        # 1. Si se actualizó humedad_relativa pero no humedad_absoluta, sincronizar vapor:
+        if "humedad_relativa" in patch and "humedad_absoluta" not in patch:
+            self.humedad_absoluta.valor = (float(patch["humedad_relativa"]) / 100.0) * cap_sat
+        # 2. Si se actualizó humedad_absoluta pero no humedad_relativa, sincronizar %:
+        elif "humedad_absoluta" in patch and "humedad_relativa" not in patch:
+            self.humedad_relativa.valor = (
+                max(0.0, min(100.0, (self.humedad_absoluta.valor / cap_sat) * 100.0))
+                if cap_sat > 0 else 0.0
+            )
+
+        # 3. Si hay nubes o lluvia > 0, asegurar que el aire esté saturado para evitar que
+        # la condensación evapore toda la nube en el tick siguiente:
+        if (self.nube.valor > 0 or self.lluvia.valor > 0) and "humedad_absoluta" not in patch and "humedad_relativa" not in patch:
+            if self.humedad_absoluta.valor < cap_sat * 0.98:
+                self.humedad_absoluta.valor = cap_sat * 0.98
+                self.humedad_relativa.valor = 98.0
+
+        # 4. Si se indicó lluvia pero no hay nubes suficientes, fijar nube por encima de NUBE_CRITICA
+        # para sostener la autoconversión de lluvia en ticks futuros:
+        if self.lluvia.valor > 0 and self.nube.valor <= NUBE_CRITICA:
+            self.nube.valor = NUBE_CRITICA * 3.0
 
     # ------------------------------------------------------------------
     # Representación (Unity)

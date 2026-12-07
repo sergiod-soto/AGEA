@@ -1,12 +1,17 @@
-
-
 from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.elementos import Nodo
 
 
+# CAMBIO (Árbol de nodos - nombre exacto): el nombre del Nodo coincide con la
+# función `_importsHardCoded` (antes `"_importsBasicos"`).
 def _importsHardCoded():
     return Nodo(
-        "_importsBasicos",
+        "_importsHardCoded",
         [
+            #
+            # _Control epigenetico________________________________________
+            
+            
+            
             #
             # _Tipos y estructuras________________________________________
             Nodo.Import("functools", ["reduce"]),
@@ -54,6 +59,13 @@ def _importsHardCoded():
             # _Inspección básica__________________________________________
             Nodo.Import(None, ["inspect"]),
             Nodo.Import("enum", ["Enum", "auto"]),
+            "\n",
+            #
+            # _Epigenética________________________________________________
+            Nodo.Import(
+                "Core.Entities.Elementos.Simples.Bot.ADN.epigenetica",
+                ["Epigenoma"],
+            ),
             #
             #
             # ____________________________________________________________
@@ -63,6 +75,26 @@ def _importsHardCoded():
             #
         ],
     )
+
+
+class _NodoEpigenomaInicial(Nodo):
+    """
+    Emite la inicializacion de `epi` sin consumir ADN.
+    Si el Genoma trae un estado heredado (`madre.epi.heredar(...)`), la hija
+    nace con ese estado; si no, arranca en estado basal.
+    """
+
+    def __init__(self):
+        super().__init__("_epigenomaInicial", [])
+
+    # CAMBIO (Árbol de nodos - sin consumo de ADN): offsets en (-1, -1) porque no consume ADN.
+    def compilar(self, genoma) -> str:
+        self.adn_offset_min = -1
+        self.adn_offset_max = -1
+        estado = getattr(genoma.contexto, "estado_epigenetico", None)
+        if estado is None:
+            return "epi = Epigenoma()\n"
+        return f"epi = Epigenoma.desde_estado({estado!r})\n"
 
 
 def _codigoInyectado():
@@ -76,6 +108,6 @@ def _codigoInyectado():
     return Nodo(
         "_codigoInyectado",
         [
-            "",
+            _NodoEpigenomaInicial,
         ],
     )

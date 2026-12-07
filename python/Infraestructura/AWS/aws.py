@@ -85,6 +85,29 @@ def actualizar_security_group(config: dict, mi_ip: str):
     )
     logger.info(f"Security Group actualizado: {mi_ip} → puerto {puerto}")
 
+    # Asegurar que las instancias del mismo Security Group pueden comunicarse entre sí por gRPC
+    tiene_regla_interna = any(
+        any(pair.get("GroupId") == sg_id for pair in r.get("UserIdGroupPairs", []))
+        for r in sg.get("IpPermissions", [])
+    )
+    if not tiene_regla_interna:
+        try:
+            ec2.authorize_security_group_ingress(
+                GroupId=sg_id,
+                IpPermissions=[
+                    {
+                        "IpProtocol": "-1",
+                        "UserIdGroupPairs": [
+                            {"GroupId": sg_id, "Description": "AGEA inter-component internal traffic"}
+                        ],
+                    }
+                ],
+            )
+            logger.info("Security Group: regla inter-instancias autorizada (%s)", sg_id)
+        except ClientError as e:
+            if "InvalidPermission.Duplicate" not in str(e):
+                logger.warning("No se pudo añadir regla interna al SG: %s", e)
+
 
 # ---------------------------------------------------------------------------
 # Instancias
@@ -116,6 +139,12 @@ def _user_data(
     return (
         "#!/bin/bash\n"
         "cd /home/ubuntu/proyecto\n"
+        "if [ -d \"venv\" ]; then\n"
+        "    source venv/bin/activate\n"
+        "elif [ -d \"/home/ubuntu/venv\" ]; then\n"
+        "    source /home/ubuntu/venv/bin/activate\n"
+        "fi\n"
+        "export PYTHONPATH=/home/ubuntu/proyecto\n"
         f"{exports}\n"
         f"python main.py"
         f" --modo produccion"
@@ -151,6 +180,7 @@ def lanzar_instancias(
     ami_id = config["aws"]["ami_id"]
     sg_id = config["aws"]["security_group_id"]
     inst_cfg = config["instancias"]
+    iam_profile = config.get("aws", {}).get("iam_instance_profile")
 
     lanzadas: dict[str, str] = {}
 
@@ -161,15 +191,15 @@ def lanzar_instancias(
             env_extra = spec["env_extra"]
             tipo_instancia = inst_cfg[componente]["tipo"]
 
-            resp = ec2.run_instances(
-                ImageId=ami_id,
-                InstanceType=tipo_instancia,
-                MinCount=1,
-                MaxCount=1,
-                SecurityGroupIds=[sg_id],
-                UserData=_user_data(componente, comp_id, session_id, config, env_extra),
-                InstanceMarketOptions={"MarketType": "spot"},
-                TagSpecifications=[
+            run_params = {
+                "ImageId": ami_id,
+                "InstanceType": tipo_instancia,
+                "MinCount": 1,
+                "MaxCount": 1,
+                "SecurityGroupIds": [sg_id],
+                "UserData": _user_data(componente, comp_id, session_id, config, env_extra),
+                "InstanceMarketOptions": {"MarketType": "spot"},
+                "TagSpecifications": [
                     {
                         "ResourceType": "instance",
                         "Tags": [
@@ -179,7 +209,11 @@ def lanzar_instancias(
                         ],
                     }
                 ],
-            )
+            }
+            if iam_profile and not iam_profile.endswith("-PENDIENTE"):
+                run_params["IamInstanceProfile"] = {"Name": iam_profile}
+
+            resp = ec2.run_instances(**run_params)
             instance_id = resp["Instances"][0]["InstanceId"]
             lanzadas[comp_id] = instance_id
             logger.info(f"Instancia lanzada: {comp_id} → {instance_id}")

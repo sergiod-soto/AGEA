@@ -159,13 +159,19 @@ def _lanzar_fase(
     """
     Lanza un grupo completo de topologia.construir_topologia(), con el
     env_extra de cada componente ya resuelto contra las direcciones de
-    fases anteriores. Devuelve {comp_id: instance_id} de este grupo.
+    fases anteriores y con su propio host (0.0.0.0) y puerto gRPC
+    configurado. Devuelve {comp_id: instance_id} de este grupo.
     """
+    puerto = str(config["red"]["puerto_grpc_componentes"])
     especificaciones = [
         {
             "componente": spec.tipo,
             "comp_id": spec.nombre,
-            "env_extra": resolver_env_extra(spec, direcciones_resueltas),
+            "env_extra": {
+                spec.host_env_var: "0.0.0.0",
+                spec.port_env_var: puerto,
+                **resolver_env_extra(spec, direcciones_resueltas),
+            },
         }
         for spec in grupo
     ]
@@ -268,6 +274,21 @@ def arrancar_remoto(config: dict) -> None:
         sys.exit(1)
 
     logger.info("Todos los componentes listos.")
+    if "comunicaciones_remoto" in direcciones_resueltas:
+        logger.info(
+            "================================================================"
+        )
+        logger.info(
+            "Comunicaciones Remoto disponible en: %s",
+            direcciones_resueltas["comunicaciones_remoto"],
+        )
+        logger.info(
+            "Configura en Unity (GrpcConnectionManager) -> http://%s",
+            direcciones_resueltas["comunicaciones_remoto"],
+        )
+        logger.info(
+            "================================================================"
+        )
 
     # ── 5. Crear stubs persistentes ───────────────────────────
     ip_por_comp = {

@@ -135,10 +135,10 @@ async def crear_broadcaster():
     """
     broadcasters: list[FocoBroadcaster] = []
 
-    def _crear(respuestas_globales, representaciones=None):
+    def _crear(respuestas_globales, representaciones=None, reloj=None):
         fake_cliente = _FakeLogicaMundoClient(respuestas_globales, representaciones)
         clientes = SimpleNamespace(logica_mundo=fake_cliente)
-        broadcaster = FocoBroadcaster(clientes)
+        broadcaster = FocoBroadcaster(clientes, reloj=reloj)
         broadcasters.append(broadcaster)
         return broadcaster, fake_cliente
 
@@ -350,3 +350,101 @@ async def test_al_desconectarse_el_suscriptor_se_quita_de_la_lista(crear_broadca
     await agen.aclose()
 
     assert len(broadcaster._suscriptores) == 0
+
+
+# ── Velocidad máxima y throttling visual ─────────────────────────
+
+
+@pytest.mark.unit
+async def test_maxima_velocidad_salta_representacion_pesada(crear_broadcaster):
+    """
+    Durante velocidad máxima, la representación visual pesada solo se
+    consulta cada 3 segundos reales. En ticks intermedios (> 0.25s) se emite
+    con representacion=b"" sin llamar a consultar_representar.
+    """
+    tiempo_simulado = 100.0
+
+    def fake_reloj():
+        return tiempo_simulado
+
+    broadcaster, fake_cliente = crear_broadcaster(
+        respuestas_globales=[_resp_ok(tick=1)],
+        representaciones=["repr-1", "repr-4"],
+        reloj=fake_reloj,
+    )
+    broadcaster.actualizar_foco((0, 0), (10, 10), ["bots"], "completo")
+    broadcaster.set_maxima_velocidad(True)
+
+    agen = broadcaster.suscribirse()
+
+    # 1. Primer tick en max vel: emite representación completa (repr-1)
+    act_1 = await _recibir(agen)
+    assert act_1.tick_actual == 1
+    assert act_1.representacion == "repr-1"
+    assert fake_cliente.llamadas_representacion == 1
+
+    # 2. Tick 2 apenas 0.05s después (< 0.25s): se omite totalmente
+    tiempo_simulado += 0.05
+    fake_cliente._respuestas_globales.append(_resp_ok(tick=2))
+    await asyncio.sleep(0.02)
+    cola = list(broadcaster._suscriptores)[0]
+    assert cola.empty() is True
+
+    # 3. Avanza tiempo a +0.30s (>= 0.25s pero < 3.0s): tick 3 emite ligero (b"") sin consultar_representar
+    tiempo_simulado += 0.25
+    fake_cliente._respuestas_globales.append(_resp_ok(tick=3))
+    act_2 = await _recibir(agen)
+    assert act_2.tick_actual == 3
+    assert act_2.representacion == b""
+    assert fake_cliente.llamadas_representacion == 1  # No aumentó!
+
+    # 4. Avanza tiempo a +3.30s (>= 3.0s): tick 4 emite representación completa (repr-4)
+    tiempo_simulado += 3.0
+    fake_cliente._respuestas_globales.append(_resp_ok(tick=4))
+    act_3 = await _recibir(agen)
+    assert act_3.tick_actual == 4
+    assert act_3.representacion == "repr-4"
+    assert fake_cliente.llamadas_representacion == 2  # Aumentó a 2!
+
+    await agen.aclose()
+
+
+@pytest.mark.unit
+async def test_desactivar_maxima_velocidad_restablece_streaming_inmediato(
+    crear_broadcaster,
+):
+    """
+    Al desactivar velocidad máxima, el siguiente tick inmediatamente envía
+    la representación visual completa sin esperar 3 segundos.
+    """
+    tiempo_simulado = 100.0
+
+    def fake_reloj():
+        return tiempo_simulado
+
+    broadcaster, fake_cliente = crear_broadcaster(
+        respuestas_globales=[_resp_ok(tick=1)],
+        representaciones=["repr-1", "repr-2"],
+        reloj=fake_reloj,
+    )
+    broadcaster.actualizar_foco((0, 0), (10, 10), ["bots"], "completo")
+    broadcaster.set_maxima_velocidad(True)
+
+    agen = broadcaster.suscribirse()
+
+    act_1 = await _recibir(agen)
+    assert act_1.tick_actual == 1
+    assert fake_cliente.llamadas_representacion == 1
+
+    # Desactivamos velocidad máxima apenas 0.1s después
+    tiempo_simulado += 0.1
+    broadcaster.set_maxima_velocidad(False)
+
+    # El siguiente tick debe enviar de inmediato con representación completa
+    fake_cliente._respuestas_globales.append(_resp_ok(tick=2))
+    act_2 = await _recibir(agen)
+    assert act_2.tick_actual == 2
+    assert act_2.representacion == "repr-2"
+    assert fake_cliente.llamadas_representacion == 2
+
+    await agen.aclose()

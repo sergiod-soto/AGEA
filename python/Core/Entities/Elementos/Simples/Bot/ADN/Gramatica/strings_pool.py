@@ -1,4 +1,5 @@
-from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.Elementos import Nodo
+from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.elementos import Nodo
+
 
 def _stringsPool():
     """
@@ -10,35 +11,100 @@ def _stringsPool():
         [
             Nodo.Eleccion(
                 [
+                    _poolTecnicoLogico,
+                    _poolAgenteMente,
+                    _poolMundoNaturaleza,
+                    _poolSocialLenguaje,
+                    _poolAbstractoDinamica,
+                ]
+            )
+        ],
+    )
+
+
+def _poolTecnicoLogico():
+    return Nodo(
+        "_poolTecnicoLogico",
+        [
+            Nodo.Eleccion(
+                [
                     _computacion,
                     _sistema,
                     _logica,
+                    _informacion,
+                    _matematicas,
+                ]
+            )
+        ],
+    )
+
+
+def _poolAgenteMente():
+    return Nodo(
+        "_poolAgenteMente",
+        [
+            Nodo.Eleccion(
+                [
                     _agentes,
-                    _espacio,
-                    _tiempo,
                     _percepcion,
                     _comunicacion,
-                    _cualidades,
-                    _magnitudes,
-                    _procesos,
                     _procesos_mentales,
                     _emociones,
                     _comportamiento,
+                    _objetivos,
+                    _valores,
+                ]
+            )
+        ],
+    )
+
+
+def _poolMundoNaturaleza():
+    return Nodo(
+        "_poolMundoNaturaleza",
+        [
+            Nodo.Eleccion(
+                [
                     _mundo,
                     _biologia,
                     _fisica,
-                    _matematicas,
+                    _espacio,
+                    _tiempo,
+                    _objetos,
+                ]
+            )
+        ],
+    )
+
+
+def _poolSocialLenguaje():
+    return Nodo(
+        "_poolSocialLenguaje",
+        [
+            Nodo.Eleccion(
+                [
                     _sociedad,
                     _personas,
-                    _objetos,
-                    _informacion,
                     _economia,
                     _lenguaje,
+                    _relaciones,
+                ]
+            )
+        ],
+    )
+
+
+def _poolAbstractoDinamica():
+    return Nodo(
+        "_poolAbstractoDinamica",
+        [
+            Nodo.Eleccion(
+                [
+                    _cualidades,
+                    _magnitudes,
+                    _procesos,
                     _causalidad,
                     _incertidumbre,
-                    _objetivos,
-                    _valores,
-                    _relaciones,
                     _ciclos,
                     _limites,
                     _cambio,
@@ -528,8 +594,9 @@ def _logica():
     return Nodo("_logica", [Nodo.Eleccion([_control, _evaluacion, _patrones])])
 
 
+# CAMBIO (Árbol de nodos - nombre exacto): coincide con el nombre de función `_control`.
 def _control():
-    return Nodo("_logica", [Nodo.Eleccion([_flujo, _condiciones])])
+    return Nodo("_control", [Nodo.Eleccion([_flujo, _condiciones])])
 
 
 def _flujo():
@@ -586,8 +653,9 @@ def _condiciones():
     )
 
 
+# CAMBIO (Árbol de nodos - nombre exacto): coincide con el nombre de función `_evaluacion`.
 def _evaluacion():
-    return Nodo("_logica", [Nodo.Eleccion([_comparacion_evaluacion, _validacion])])
+    return Nodo("_evaluacion", [Nodo.Eleccion([_comparacion_evaluacion, _validacion])])
 
 
 def _comparacion_evaluacion():
@@ -644,8 +712,9 @@ def _validacion():
     )
 
 
+# CAMBIO (Árbol de nodos - nombre exacto): coincide con el nombre de función `_patrones`.
 def _patrones():
-    return Nodo("_logica", [Nodo.Eleccion([_busqueda, _matching])])
+    return Nodo("_patrones", [Nodo.Eleccion([_busqueda, _matching])])
 
 
 def _busqueda():
@@ -6762,9 +6831,10 @@ def _fases_ciclos():
     return Nodo("_fases_ciclos", [Nodo.Eleccion([_inicio_fases_ciclos, _desarrollo])])
 
 
+# CAMBIO (Árbol de nodos - nombre exacto): coincide con el nombre de función `_inicio_fases_ciclos`.
 def _inicio_fases_ciclos():
     return Nodo(
-        "_fases_ciclos",
+        "_inicio_fases_ciclos",
         [
             Nodo.Eleccion(
                 [
@@ -6789,9 +6859,10 @@ def _inicio_fases_ciclos():
     )
 
 
+# CAMBIO (Árbol de nodos - nombre exacto): coincide con el nombre de función `_desarrollo`.
 def _desarrollo():
     return Nodo(
-        "_fases_ciclos",
+        "_desarrollo",
         [
             Nodo.Eleccion(
                 [
@@ -6932,8 +7003,9 @@ def _largo():
     )
 
 
+# CAMBIO (Árbol de nodos - nombre exacto): coincide con el nombre de función `_estado`.
 def _estado():
-    return Nodo("estado", [Nodo.Eleccion([_activo_estado, _inactivo])])
+    return Nodo("_estado", [Nodo.Eleccion([_activo_estado, _inactivo])])
 
 
 def _activo_estado():
@@ -7682,7 +7754,7 @@ def _simple():
         [
             Nodo.Eleccion(
                 [
-                    "pequeno",
+                    "pequeño",
                     "unitario",
                     "atomico",
                     "elemental",

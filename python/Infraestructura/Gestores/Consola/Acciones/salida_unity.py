@@ -78,7 +78,7 @@ async def _handler(comunicaciones: ComunicacionesLocal) -> str:
 
 
 ACCION = AccionConsola(
-    num = 4,
+    num=7,
     nombre="salida_unity",
     descripcion=(
         "Avanza un tick (requiere modo_paso activo) y muestra lo que "

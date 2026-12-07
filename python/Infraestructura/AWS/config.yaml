@@ -1,8 +1,9 @@
 aws:
   region: us-east-1
-  ami_id: ami-PENDIENTE          # se actualiza con build_ami.py
+  ami_id: ami-PENDIENTE          # se actualiza con la AMI creada en AWS
   bucket: ia-evolutiva-PENDIENTE
   security_group_id: sg-PENDIENTE
+  iam_instance_profile: AGEA-EC2-S3-Profile-PENDIENTE # Rol/Perfil de IAM para permitir acceso EC2 -> S3
 
 instancias:
   gestor_bots:
