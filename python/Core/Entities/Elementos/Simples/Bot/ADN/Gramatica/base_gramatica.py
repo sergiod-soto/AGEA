@@ -39,10 +39,9 @@ def _programa():
     )
 
 
-# CAMBIO (Sección B - B.1 y B.4 en _asignacion): se amplía `_asignacion` para
-# incluir asignación por índice/slicing (`_asignacionIndice`) y asignación con
-# desempaquetado (`_asignacionDesempaquetado`), manteniendo la asignación simple
-# en el índice 0.
+# CAMBIO (Ampliación Bloque 2 - _asignacion): se añade `_asignacionAumentada`
+# (`+=`, `-=`, `*=`, `/=`, `//=`, `%=`) al final de la elección para preservar
+# los índices previos.
 def _asignacion():
     return Nodo(
         "_asignacion",
@@ -62,6 +61,7 @@ def _asignacion():
                     ],
                     _asignacionIndice,
                     _asignacionDesempaquetado,
+                    _asignacionAumentada,
                 ]
             )
         ],
@@ -237,6 +237,9 @@ def _else():
     return Nodo("_else", ["else:\n", Nodo.Tab(_codigo), "\n"])
 
 
+# CAMBIO (Ampliación Bloque 1 - _condicion): se añaden `_indexacion`,
+# `_invocarMetodo`, `_leerAtributoClase` y `_operacionParentesis` al final para
+# evitar envoltorios `bool(...)` / `next(iter(...))`.
 def _condicion():
     return Nodo(
         "_condicion",
@@ -252,6 +255,10 @@ def _condicion():
                     _variable,
                     _llamadaFuncion,
                     _condicionEpigenetica,
+                    _indexacion,
+                    _invocarMetodo,
+                    _leerAtributoClase,
+                    _operacionParentesis,
                 ]
             )
         ],
@@ -280,6 +287,8 @@ def _comparacionIdentidad():
     )
 
 
+# CAMBIO (Ampliación Bloque 1 - _return): se añade `_operacion` al final para
+# permitir `return <operacion>` directo sin `next(iter([...]))`.
 def _return():
     return Nodo(
         "_return",
@@ -292,6 +301,7 @@ def _return():
                             [
                                 _dato,
                                 _llamadaFuncion,
+                                _operacion,
                             ]
                         ),
                     ],
@@ -782,6 +792,39 @@ def _operacion():
     )
 
 
+# CAMBIO (Ampliación Bloques 1 y 2 - aritmética):
+# - Se añade `_operacionParentesis` para expresiones entre paréntesis sin `next(iter)`.
+# - Se unifican los operandos aritméticos en `_eleccion_operando_aritmetico()`
+#   manteniendo 0..3 intactos y añadiendo `_indexacion`, `_builtin`, `_string`,
+#   `_conjunto`, `_leerAtributoClase`, `_invocarMetodo` y `_operacionParentesis`.
+# - Se añaden `_divisionEntera` (`//`) y `_negacionUnaria` (`-(...)`).
+def _operacionParentesis():
+    return Nodo("_operacionParentesis", ["(", _operacion, ")"])
+
+
+def _eleccion_operando_aritmetico() -> Nodo.Eleccion:
+    return Nodo(
+        "_eleccion_operando_aritmetico",
+        [
+            Nodo.Eleccion(
+                [
+                    _variable,
+                    _numero,
+                    _llamadaFuncion,
+                    _operacion,
+                    _indexacion,
+                    _builtin,
+                    _string,
+                    _conjunto,
+                    _leerAtributoClase,
+                    _invocarMetodo,
+                    _operacionParentesis,
+                ]
+            )
+        ],
+    )
+
+
 def _operacionAritmetica():
     return Nodo(
         "_operacionAritmetica",
@@ -795,6 +838,8 @@ def _operacionAritmetica():
                     _modulo,
                     _potencia,
                     _raiz,
+                    _divisionEntera,
+                    _negacionUnaria,
                 ]
             )
         ],
@@ -805,11 +850,11 @@ def _suma():
     return Nodo(
         "_suma",
         [
-            Nodo.Eleccion([_variable, _numero, _llamadaFuncion, _operacion]),
+            _eleccion_operando_aritmetico(),
             " ",
             _simboloSuma,
             " ",
-            Nodo.Eleccion([_variable, _numero, _llamadaFuncion, _operacion]),
+            _eleccion_operando_aritmetico(),
         ],
     )
 
@@ -818,11 +863,11 @@ def _resta():
     return Nodo(
         "_resta",
         [
-            Nodo.Eleccion([_variable, _numero, _llamadaFuncion, _operacion]),
+            _eleccion_operando_aritmetico(),
             " ",
             _simboloResta,
             " ",
-            Nodo.Eleccion([_variable, _numero, _llamadaFuncion, _operacion]),
+            _eleccion_operando_aritmetico(),
         ],
     )
 
@@ -831,11 +876,11 @@ def _multiplicacion():
     return Nodo(
         "_multiplicacion",
         [
-            Nodo.Eleccion([_variable, _numero, _llamadaFuncion, _operacion]),
+            _eleccion_operando_aritmetico(),
             " ",
             _simboloMultiplicacion,
             " ",
-            Nodo.Eleccion([_variable, _numero, _llamadaFuncion, _operacion]),
+            _eleccion_operando_aritmetico(),
         ],
     )
 
@@ -844,11 +889,11 @@ def _division():
     return Nodo(
         "_division",
         [
-            Nodo.Eleccion([_variable, _numero, _llamadaFuncion, _operacion]),
+            _eleccion_operando_aritmetico(),
             " ",
             _simboloDivision,
             " ",
-            Nodo.Eleccion([_variable, _numero, _llamadaFuncion, _operacion]),
+            _eleccion_operando_aritmetico(),
         ],
     )
 
@@ -857,11 +902,11 @@ def _modulo():
     return Nodo(
         "_modulo",
         [
-            Nodo.Eleccion([_variable, _numero, _llamadaFuncion, _operacion]),
+            _eleccion_operando_aritmetico(),
             " ",
             _simboloModulo,
             " ",
-            Nodo.Eleccion([_variable, _numero, _llamadaFuncion, _operacion]),
+            _eleccion_operando_aritmetico(),
         ],
     )
 
@@ -870,11 +915,11 @@ def _potencia():
     return Nodo(
         "_potencia",
         [
-            Nodo.Eleccion([_variable, _numero, _llamadaFuncion, _operacion]),
+            _eleccion_operando_aritmetico(),
             " ",
             _simboloPotencia,
             " ",
-            Nodo.Eleccion([_variable, _numero, _llamadaFuncion, _operacion]),
+            _eleccion_operando_aritmetico(),
         ],
     )
 
@@ -883,12 +928,29 @@ def _raiz():
     return Nodo(
         "_raiz",
         [
-            Nodo.Eleccion([_variable, _numero, _llamadaFuncion, _operacion]),
+            _eleccion_operando_aritmetico(),
             " ** (1 / ",
-            Nodo.Eleccion([_variable, _numero, _llamadaFuncion, _operacion]),
+            _eleccion_operando_aritmetico(),
             ")",
         ],
     )
+
+
+def _divisionEntera():
+    return Nodo(
+        "_divisionEntera",
+        [
+            _eleccion_operando_aritmetico(),
+            " ",
+            _simboloDivisionEntera,
+            " ",
+            _eleccion_operando_aritmetico(),
+        ],
+    )
+
+
+def _negacionUnaria():
+    return Nodo("_negacionUnaria", ["-(", _eleccion_operando_aritmetico(), ")"])
 
 
 def _comparacion():
@@ -917,6 +979,11 @@ def _simboloModulo():
 
 def _simboloPotencia():
     return Nodo("_simboloPotencia", ["**"])
+
+
+# CAMBIO (Ampliación Bloque 2): símbolo de división entera `//`.
+def _simboloDivisionEntera():
+    return Nodo("_simboloDivisionEntera", ["//"])
 
 
 def _true():
@@ -1168,9 +1235,11 @@ def _argumentosKV():
     )
 
 
+# CAMBIO (Ampliación Bloque 1 - _argumentoKV): permite `_operacion` como valor.
 def _argumentoKV():
     return Nodo(
-        "_argumentoKV", [_string, ": ", Nodo.Eleccion([_dato, _llamadaFuncion])]
+        "_argumentoKV",
+        [_string, ": ", Nodo.Eleccion([_dato, _llamadaFuncion, _operacion])],
     )
 
 
@@ -1251,11 +1320,13 @@ def _rawString():
     return Nodo("_rawString", ['r"', _palabraString, '"'])
 
 
+# CAMBIO (Ampliación Bloque 1 - _palabraString): añade `"_"` y `" "` para evitar
+# particiones con `chr(95)` / `chr(32)` en literales como `"temperatura_optima"`.
 def _palabraString():
     return Nodo(
         "_palabraString",
         [
-            Nodo.Eleccion([_letra, _digito]),
+            Nodo.Eleccion([_letra, _digito, "_", " "]),
             Nodo.Eleccion([_palabraString, _stop]),
         ],
     )
@@ -1386,6 +1457,7 @@ def _simbolo():
     )
 
 
+# CAMBIO (Ampliación Bloque 2 - _simboloAritmetico): añade `_simboloDivisionEntera`.
 def _simboloAritmetico():
     return Nodo(
         "_simboloAritmetico",
@@ -1398,6 +1470,7 @@ def _simboloAritmetico():
                     _simboloDivision,
                     _simboloModulo,
                     _simboloPotencia,
+                    _simboloDivisionEntera,
                 ]
             )
         ],
@@ -1600,8 +1673,7 @@ def _digito():
     )
 
 
-# CAMBIO (Sección B - B.1 en _dato): se añade `_indexacion` para leer por
-# índice y slicing (`a[i]`, `a[i:j]`) dentro de expresiones.
+# CAMBIO (Ampliación Bloque 1 - _dato): añade `_operacionParentesis` al final.
 def _dato():
     return Nodo(
         "_dato",
@@ -1623,12 +1695,15 @@ def _dato():
                     _comprehension,
                     _builtin,
                     _indexacion,
+                    _operacionParentesis,
                 ]
             )
         ],
     )
 
 
+# CAMBIO (Ampliación Bloque 1 - _operacionLogica): añade `_comparacionMembership`
+# y `_comparacionIdentidad` para evitar envoltorios `(True and (a in b))`.
 def _operacionLogica():
     return Nodo(
         "_operacionLogica",
@@ -1641,6 +1716,8 @@ def _operacionLogica():
                     _comparacion,
                     _true,
                     _false,
+                    _comparacionMembership,
+                    _comparacionIdentidad,
                 ]
             )
         ],
@@ -3152,3 +3229,24 @@ def _elipsis():
 
 def _stop():
     return Nodo("_stop", [""])
+
+
+# CAMBIO (Ampliación Bloque 2 - asignación aumentada): regla `_asignacionAumentada`
+# y `_simboloAsignacionAumentada` para `+=`, `-=`, `*=`, `/=`, `//=`, `%=`.
+def _simboloAsignacionAumentada():
+    return Nodo(
+        "_simboloAsignacionAumentada",
+        [Nodo.Eleccion([" += ", " -= ", " *= ", " /= ", " //= ", " %= "])],
+    )
+
+
+def _asignacionAumentada():
+    return Nodo(
+        "_asignacionAumentada",
+        [
+            Nodo.Eleccion([_variable, _indexacion]),
+            _simboloAsignacionAumentada,
+            Nodo.Eleccion([_dato, _operacion]),
+            "\n",
+        ],
+    )

@@ -100,9 +100,7 @@ def _a_lista_adn(adn: list[int] | PackedDNA) -> list[int]:
     return list(adn)
 
 
-def _empaquetar_si_aplica(
-    adn: list[int], devolver_packed: bool
-) -> Optional[PackedDNA]:
+def _empaquetar_si_aplica(adn: list[int], devolver_packed: bool) -> Optional[PackedDNA]:
     if not devolver_packed:
         return None
     packed = PackedDNA()
@@ -759,7 +757,11 @@ def _recolectar_cadenas_lista(
 
         try:
             fn = resolver_regla_nodo(
-                actual, mapa_padres.get(id(actual)), adn, mapa_padres=mapa_padres, indice=indice
+                actual,
+                mapa_padres.get(id(actual)),
+                adn,
+                mapa_padres=mapa_padres,
+                indice=indice,
             )
         except ErrorMutacionADN:
             continue
@@ -1450,7 +1452,9 @@ def listar_cromosomas(
 
         cursor: Optional[Nodo] = hijo
         idx_sec = 0
-        while cursor is not None and cursor.nombre == hijo.nombre and cursor.consume_adn():
+        while (
+            cursor is not None and cursor.nombre == hijo.nombre and cursor.consume_adn()
+        ):
             if not cursor.hijos or not isinstance(cursor.hijos[0], Nodo):
                 break
             bloque = cursor.hijos[0]
@@ -1465,7 +1469,9 @@ def listar_cromosomas(
                 rango = (bloque.adn_offset_min, bloque.adn_offset_max)
                 if con_etiquetas:
                     trozo = lista[rango[0] : rango[1] + 1]
-                    etiqueta = _etiqueta_cromosoma(tipo, idx_sec, bloque, trozo, fn_bloque)
+                    etiqueta = _etiqueta_cromosoma(
+                        tipo, idx_sec, bloque, trozo, fn_bloque
+                    )
                 else:
                     etiqueta = f"{tipo}[{idx_sec}]:{bloque.nombre}"
 
@@ -1542,11 +1548,16 @@ def anadir_cromosoma(
     elif seccion == "aleatoria":
         disponibles = [
             (n, t)
-            for n, t in ((nodo_funcs, "cromosoma_nuevo_funcion"), (nodo_cod, "cromosoma_nuevo_codigo"))
+            for n, t in (
+                (nodo_funcs, "cromosoma_nuevo_funcion"),
+                (nodo_cod, "cromosoma_nuevo_codigo"),
+            )
             if n is not None
         ]
         if not disponibles:
-            raise ErrorMutacionADN("El ADN no contiene secciones `_funciones` ni `_codigo`.")
+            raise ErrorMutacionADN(
+                "El ADN no contiene secciones `_funciones` ni `_codigo`."
+            )
         objetivo, etiqueta_tipo = generador.choice(disponibles)
     else:
         raise ErrorMutacionADN(f"Sección cromosómica inválida: {seccion!r}")
@@ -1628,9 +1639,9 @@ def _mutar_dentro_cromosoma(
     pendientes = list(pesos.keys())
     ultimo_err: Optional[Exception] = None
     while pendientes:
-        elegido = rng.choices(
-            pendientes, weights=[pesos[k] for k in pendientes], k=1
-        )[0]
+        elegido = rng.choices(pendientes, weights=[pesos[k] for k in pendientes], k=1)[
+            0
+        ]
         pendientes.remove(elegido)
         try:
             if elegido == "puntual":
@@ -1658,7 +1669,9 @@ def _mutar_dentro_cromosoma(
                     cadenas_internas,
                     intensidad_norm,
                     rng,
-                    lambda par: par[0][-1].adn_offset_max - par[0][0].adn_offset_min + 1,
+                    lambda par: par[0][-1].adn_offset_max
+                    - par[0][0].adn_offset_min
+                    + 1,
                 )
                 return insertar_en_lista(
                     lista,
@@ -1679,7 +1692,9 @@ def _mutar_dentro_cromosoma(
                     borrables,
                     intensidad_norm,
                     rng,
-                    lambda par: par[0][-1].adn_offset_max - par[0][0].adn_offset_min + 1,
+                    lambda par: par[0][-1].adn_offset_max
+                    - par[0][0].adn_offset_min
+                    + 1,
                 )
                 return borrar_en_lista(
                     lista,
@@ -1702,7 +1717,11 @@ def _mutar_dentro_cromosoma(
             return mutar_subarbol(
                 lista,
                 nodo=nodo_obj,
-                padre=padre_obj if padre_obj is not None else mapa_padres.get(id(nodo_obj)),
+                padre=(
+                    padre_obj
+                    if padre_obj is not None
+                    else mapa_padres.get(id(nodo_obj))
+                ),
                 arbol=arbol,
                 intensidad=intensidad_norm,
                 max_profundidad=max_profundidad,
@@ -1752,7 +1771,10 @@ def modificar_cromosoma(
 
     if cromosoma is None:
         cromosomas = listar_cromosomas(
-            lista, arbol=arbol, estado_epigenetico=estado_epigenetico, con_etiquetas=False
+            lista,
+            arbol=arbol,
+            estado_epigenetico=estado_epigenetico,
+            con_etiquetas=False,
         )
         if tipo_cromosoma is not None:
             cromosomas = [c for c in cromosomas if c.tipo == tipo_cromosoma]
@@ -1965,58 +1987,62 @@ def mutar_una_vez(
     salida_adn: Optional[str | Path] = None,
     empaquetar: bool = False,
     estado_epigenetico: Optional[dict] = None,
+    repeticiones: int = 1,
 ) -> ResultadoMutacion:
     """
     Ejecuta exactamente 1 única mutación sobre `origen` (lista, `PackedDNA`,
     `.adn.bin` o `.py`) y opcionalmente guarda el resultado en disco.
     """
-    adn = _cargar_adn_desde_origen(origen)
-    generador = rng if rng is not None else random.Random()
-    quiere_packed = empaquetar or salida_adn is not None
-    necesita_compilar = verificar or salida_py is not None
+    res = None
+    for i in range(repeticiones):
+        print("mutacion #" + str(i))
+        adn = _cargar_adn_desde_origen(origen)
+        generador = rng if rng is not None else random.Random()
+        quiere_packed = empaquetar or salida_adn is not None
+        necesita_compilar = verificar or salida_py is not None
 
-    if modo == "cromosomas":
-        res = mutar_por_cromosomas(
-            adn,
-            intensidad=intensidad,
-            prob_anadir=prob_anadir,
-            max_operaciones=1,
-            max_profundidad=max_profundidad,
-            max_longitud=max_longitud,
-            rng=generador,
-            verificar=necesita_compilar,
-            empaquetar=quiere_packed,
-            estado_epigenetico=estado_epigenetico,
-        )
-    elif modo == "libre":
-        res = mutar_aleatorio(
-            adn,
-            intensidad=intensidad,
-            max_mutaciones=1,
-            max_profundidad=max_profundidad,
-            max_longitud=max_longitud,
-            rng=generador,
-            verificar=necesita_compilar,
-            empaquetar=quiere_packed,
-            estado_epigenetico=estado_epigenetico,
-        )
-    else:
-        raise ErrorMutacionADN(f"Modo de mutación desconocido: {modo!r}")
+        if modo == "cromosomas":
+            res = mutar_por_cromosomas(
+                adn,
+                intensidad=intensidad,
+                prob_anadir=prob_anadir,
+                max_operaciones=1,
+                max_profundidad=max_profundidad,
+                max_longitud=max_longitud,
+                rng=generador,
+                verificar=necesita_compilar,
+                empaquetar=quiere_packed,
+                estado_epigenetico=estado_epigenetico,
+            )
+        elif modo == "libre":
+            res = mutar_aleatorio(
+                adn,
+                intensidad=intensidad,
+                max_mutaciones=1,
+                max_profundidad=max_profundidad,
+                max_longitud=max_longitud,
+                rng=generador,
+                verificar=necesita_compilar,
+                empaquetar=quiere_packed,
+                estado_epigenetico=estado_epigenetico,
+            )
+        else:
+            raise ErrorMutacionADN(f"Modo de mutación desconocido: {modo!r}")
 
-    if salida_py is not None:
-        fuente = (
-            (res.imports + "\n\n" + (res.codigo or ""))
-            if res.imports
-            else (res.codigo or "")
-        )
-        ruta_py = Path(salida_py)
-        ruta_py.parent.mkdir(parents=True, exist_ok=True)
-        ruta_py.write_text(fuente, encoding="utf-8")
+        if salida_py is not None:
+            fuente = (
+                (res.imports + "\n\n" + (res.codigo or ""))
+                if res.imports
+                else (res.codigo or "")
+            )
+            ruta_py = Path(salida_py)
+            ruta_py.parent.mkdir(parents=True, exist_ok=True)
+            ruta_py.write_text(fuente, encoding="utf-8")
 
-    if salida_adn is not None and res.packed_dna is not None:
-        ruta_bin = Path(salida_adn)
-        ruta_bin.parent.mkdir(parents=True, exist_ok=True)
-        res.packed_dna.save(str(ruta_bin))
+        if salida_adn is not None and res.packed_dna is not None:
+            ruta_bin = Path(salida_adn)
+            ruta_bin.parent.mkdir(parents=True, exist_ok=True)
+            res.packed_dna.save(str(ruta_bin))
 
     return res
 

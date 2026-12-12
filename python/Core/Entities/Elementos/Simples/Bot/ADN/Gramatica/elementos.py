@@ -11,6 +11,11 @@ from Core.Entities.Elementos.Simples.Bot.ADN.empaquetador import (
     ADNSobranteError,
 )
 
+
+class ADNInvalidoError(ValueError):
+    """Se lanza cuando el ADN apunta a un contexto, página o slot sin variable válida."""
+
+
 """
     # Ejemplo de uso:
 
@@ -56,12 +61,11 @@ class Genoma:
         dna = PackedDNA()
         dna.from_list(adn)
 
-        
         dna._buf = adn
         dna._buf_pos = 0
         dna._global_pos = 0
         dna.length = len(adn)
-        dna._file = object() 
+        dna._file = object()
 
         return cls(dna, estado_epigenetico=estado_epigenetico)
 
@@ -103,7 +107,7 @@ class Genoma:
         finally:
             self._dna.close()
 
-        return False 
+        return False
 
     # --------------------------------------------------
     # acceso al ADN sobrante para consulta externa
@@ -111,7 +115,6 @@ class Genoma:
     def leer_rango(self, inicio: int, fin: int) -> list[int]:
         """Delega en PackedDNA para leer un rango por offset absoluto."""
         return self._dna.leer_rango(inicio, fin)
-
 
     def get_tamanho(self) -> int:
         """Devuelve el tamaño total del genoma en entradas de 5 bits."""
@@ -152,22 +155,23 @@ class Genoma:
 
     class Contexto:
 
-       
         def __init__(self, genoma: "Genoma"):
             self._dna = genoma._dna
             self.librerias_usadas = genoma.librerias_usadas
             self.estado_epigenetico = genoma.estado_epigenetico
-            self.ite = 0 
+            self.ite = 0
             self.nivel_tab = 0
             self.pila_nombres: List[set[str]] = []
+            self.pila_variables: List[list[str]] = []
+            self.contexto_actual: Optional[Genoma.PaginaContexto] = None
 
         def next_adn(self) -> int:
             """
             Consume el siguiente elemento del ADN.
             Lanza ADNAgotadoError si el ADN se agota durante la compilacion.
             """
-            valor = self._dna.next() 
-            self.ite += 1 
+            valor = self._dna.next()
+            self.ite += 1
             return valor
 
         def get_current_adn(self) -> int:
@@ -188,6 +192,28 @@ class Genoma:
                     paquetes_str = ", ".join(sorted(paquetes))
                     partes.append(f"from {libreria} import {paquetes_str}")
             return "\n".join(partes)
+
+        def registrar_variable(self, nombre: str) -> str:
+            """Registra una variable en el ámbito de variables actual (si existe)."""
+            if self.pila_variables:
+                ambito_actual = self.pila_variables[-1]
+                if nombre not in ambito_actual:
+                    ambito_actual.append(nombre)
+            return nombre
+
+        def variables_disponibles(self) -> list[str]:
+            """
+            Devuelve las variables accesibles desde el ámbito actual hacia los externos,
+            sin duplicados y preservando orden determinista (más locales primero).
+            """
+            vistas = set()
+            disponibles = []
+            for ambito in reversed(self.pila_variables):
+                for nombre in ambito:
+                    if nombre not in vistas:
+                        vistas.add(nombre)
+                        disponibles.append(nombre)
+            return disponibles
 
 
 class Nodo:
@@ -422,6 +448,187 @@ class Nodo:
                 return f"{nombre}_"
             return nombre
 
+    class PaginaContexto:
+        """
+        Contexto paginado de hasta 32 páginas x 32 variables (1024 ranuras),
+        enlazado opcionalmente a un contexto padre para búsqueda jerárquica.
+        """
+
+        NUM_PAGINAS = 32
+        TAM_PAGINA = 32
+
+        def __init__(self, padre: "Nodo.PaginaContexto" = None, iniciales=()):
+            self.padre = padre
+            # Cada página es una lista de hasta 32 nombres de variables
+            self.paginas: list[list[str]] = [[] for _ in range(self.NUM_PAGINAS)]
+            self._cursor_pagina: int = 0
+            # Índice rápido para ubicar una variable si ya existe en este contexto
+            self._ubicaciones: dict[str, tuple[int, int]] = {}
+
+            for nombre in dict.fromkeys(iniciales):
+                self.registrar(nombre)
+
+        def registrar(self, nombre: str) -> tuple[int, int]:
+            """
+            Registra `nombre` en este contexto si no está ya presente.
+            Devuelve `(pagina, slot)`. Lanza `ADNInvalidoError` si se superan las 1024 ranuras.
+            """
+            if nombre in self._ubicaciones:
+                return self._ubicaciones[nombre]
+
+            # Busca hueco desde `_cursor_pagina` en adelante, y luego desde 0
+            orden_paginas = list(range(self._cursor_pagina, self.NUM_PAGINAS)) + list(
+                range(0, self._cursor_pagina)
+            )
+            for p in orden_paginas:
+                pagina = self.paginas[p]
+                if len(pagina) < self.TAM_PAGINA:
+                    slot = len(pagina)
+                    pagina.append(nombre)
+                    self._ubicaciones[nombre] = (p, slot)
+                    self._cursor_pagina = p
+                    return (p, slot)
+
+            raise ADNInvalidoError(
+                f"Contexto lleno: se superó el límite de {self.NUM_PAGINAS * self.TAM_PAGINA} variables."
+            )
+
+        def tiene_variables_locales(self) -> bool:
+            return len(self._ubicaciones) > 0
+
+        def resolver_con_adn(self, genoma: "Genoma") -> str:
+            """
+            Busca una variable empezando por este contexto y subiendo por `self.padre`.
+            En el primer contexto que tenga variables registradas, consume 2 genes de 5 bits:
+            `(pagina, slot)`. Si la página o el slot no existen, lanza `ADNInvalidoError`.
+            """
+            actual: Optional[Nodo.PaginaContexto] = self
+            while actual is not None:
+                if actual.tiene_variables_locales():
+                    pagina_idx = genoma.contexto.next_adn() % self.NUM_PAGINAS
+                    slot_idx = genoma.contexto.next_adn() % self.TAM_PAGINA
+
+                    pagina = actual.paginas[pagina_idx]
+                    if slot_idx >= len(pagina):
+                        raise ADNInvalidoError(
+                            f"ADN no válido: slot {slot_idx} vacío en página {pagina_idx} "
+                            f"(variables en página: {len(pagina)})."
+                        )
+                    return pagina[slot_idx]
+
+                actual = actual.padre
+
+            raise ADNInvalidoError(
+                "ADN no válido: no hay variables definidas en el contexto actual ni en sus padres."
+            )
+
+    class ContextoVariables:
+        """
+        Abre un nuevo `PaginaContexto` enlazado al contexto actual (si existe)
+        como padre, lo establece como activo durante `items` y restaura el anterior al salir.
+        """
+
+        def __init__(self, items, iniciales=()):
+            if isinstance(items, list):
+                self.items = items
+            else:
+                self.items = [items]
+            self.iniciales = list(dict.fromkeys(iniciales))
+
+        def compilar(self, genoma: Genoma, padre: "Nodo" = None):
+            contexto_anterior = genoma.contexto.contexto_actual
+            nuevo_contexto = Nodo.PaginaContexto(
+                padre=contexto_anterior,
+                iniciales=self.iniciales,
+            )
+            genoma.contexto.contexto_actual = nuevo_contexto
+            try:
+                partes = []
+                for item in self.items:
+                    if isinstance(item, str):
+                        partes.append(item)
+                        continue
+                    if callable(item):
+                        nodo = item()
+                        resultado = nodo.compilar(genoma)
+                        if padre is not None:
+                            padre.hijos.append(nodo)
+                        partes.append(resultado)
+                        continue
+                    if isinstance(item, Nodo):
+                        resultado = item.compilar(genoma)
+                        if padre is not None:
+                            padre.hijos.append(item)
+                        partes.append(resultado)
+                        continue
+                    if hasattr(item, "compilar"):
+                        partes.append(item.compilar(genoma, padre))
+                        continue
+                    if isinstance(item, list):
+                        nodo_lista = Nodo("_lista", item)
+                        resultado = nodo_lista.compilar(genoma)
+                        if padre is not None:
+                            padre.hijos.extend(nodo_lista.hijos)
+                        partes.append(resultado)
+                        continue
+                    raise TypeError(
+                        f"Elemento no reconocido en ContextoVariables: {type(item)}"
+                    )
+                return "".join(partes)
+            finally:
+                genoma.contexto.contexto_actual = contexto_anterior
+
+    class DefinirVariable:
+        """
+        Compila el nombre de la variable y la registra en el `PaginaContexto` activo.
+        """
+
+        def __init__(self, item):
+            self.item = item
+
+        def _compilar_item(self, genoma: Genoma, padre: "Nodo" = None) -> str:
+            item = self.item
+            if isinstance(item, str):
+                return item
+            if callable(item):
+                nodo = item()
+                resultado = nodo.compilar(genoma)
+                if padre is not None:
+                    padre.hijos.append(nodo)
+                return resultado
+            if isinstance(item, Nodo):
+                resultado = item.compilar(genoma)
+                if padre is not None:
+                    padre.hijos.append(item)
+                return resultado
+            if hasattr(item, "compilar"):
+                return item.compilar(genoma, padre)
+            raise TypeError(f"Elemento no reconocido en DefinirVariable: {type(item)}")
+
+        def compilar(self, genoma: Genoma, padre: "Nodo" = None) -> str:
+            nombre = self._compilar_item(genoma, padre)
+            ctx = genoma.contexto.contexto_actual
+            if ctx is None:
+                raise ADNInvalidoError(
+                    "No hay un ContextoVariables activo para registrar la variable."
+                )
+            ctx.registrar(nombre)
+            return nombre
+
+    class UsarVariable:
+        """
+        Resuelve una variable usando el `PaginaContexto` activo y subiendo a sus padres.
+        Si no hay variables o la posición `(pagina, slot)` no es válida, lanza `ADNInvalidoError`.
+        """
+
+        def compilar(self, genoma: Genoma, padre: "Nodo" = None) -> str:
+            ctx = genoma.contexto.contexto_actual
+            if ctx is None:
+                raise ADNInvalidoError(
+                    "No hay un ContextoVariables activo para usar variables."
+                )
+            return ctx.resolver_con_adn(genoma)
+
     def __init__(self, nombre: str, items: list):
         self.nombre = nombre
         self.items = items
@@ -461,7 +668,14 @@ class Nodo:
 
             if isinstance(
                 elemento,
-                (Nodo.AmbitoNombres, Nodo.NombreUnico, Nodo.IdentificadorSeguro),
+                (
+                    Nodo.AmbitoNombres,
+                    Nodo.NombreUnico,
+                    Nodo.IdentificadorSeguro,
+                    Nodo.ContextoVariables,
+                    Nodo.DefinirVariable,
+                    Nodo.UsarVariable,
+                ),
             ):
                 partes.append(elemento.compilar(genoma, padre=self))
                 continue

@@ -58,7 +58,8 @@ _DIGITOS = [str(i) for i in range(10)]
 _DIGITOS_NO_CERO = [str(i) for i in range(1, 10)]
 
 _RE_IDENT_VALIDO = re.compile(r"^[A-Za-z][A-Za-z0-9]+$")
-_RE_PALABRA_STRING = re.compile(r"^[A-Za-z0-9]+$")
+# CAMBIO (Ampliación Bloque 1): `_palabraString` ahora admite `_` y espacio.
+_RE_PALABRA_STRING = re.compile(r"^[A-Za-z0-9_ ]+$")
 
 # Mapa de builtins soportados por `_builtin` en base_gramatica.py:
 # nombre -> (sub_categoria_1, sub_categoria_2_o_None, prefijo_emision)
@@ -330,14 +331,21 @@ class CodificadorADN:
             self._emit_letra(ch)
             self._emit(0 if i < len(texto) - 1 else 1)
 
+    # CAMBIO (Ampliación Bloque 1): soporta `_` (índice 2) y `" "` (índice 3) en `_palabraString`.
     def _emit_palabra_string(self, texto: str) -> None:
         for i, ch in enumerate(texto):
             if ch.isalpha():
                 self._emit(0)
                 self._emit_letra(ch)
-            else:
+            elif ch.isdigit():
                 self._emit(1)
                 self._emit_digito(ch)
+            elif ch == "_":
+                self._emit(2)
+            elif ch == " ":
+                self._emit(3)
+            else:
+                raise ConversionError(f"Carácter no válido en _palabraString: {ch!r}")
             self._emit(0 if i < len(texto) - 1 else 1)
 
     def _emit_variable(self, nombre: str, normalizar: bool = True) -> None:
@@ -427,7 +435,7 @@ class CodificadorADN:
         partes: list[ast.expr] = []
         buf: list[str] = []
         for ch in texto:
-            if ch.isascii() and ch.isalnum():
+            if ch.isascii() and (ch.isalnum() or ch in ("_", " ")):
                 buf.append(ch)
             else:
                 if buf:
@@ -1076,14 +1084,27 @@ class CodificadorADN:
             elif isinstance(st, ast.AnnAssign):
                 if st.value is not None:
                     salida.append(ast.Assign(targets=[st.target], value=st.value))
+            # CAMBIO (Ampliación Bloque 2): `AugAssign` soportado nativamente con
+            # `+=`, `-=`, `*=`, `/=`, `//=`, `%=` sobre variable o indexación.
             elif isinstance(st, ast.AugAssign):
-                tgt_load = self._clonar_como_load(st.target)
-                salida.append(
-                    ast.Assign(
-                        targets=[st.target],
-                        value=ast.BinOp(left=tgt_load, op=st.op, right=st.value),
+                if isinstance(
+                    st.op, (ast.Add, ast.Sub, ast.Mult, ast.Div, ast.FloorDiv, ast.Mod)
+                ) and (
+                    isinstance(st.target, ast.Name)
+                    or (
+                        isinstance(st.target, ast.Subscript)
+                        and isinstance(st.target.value, (ast.Name, ast.Call))
                     )
-                )
+                ):
+                    salida.append(st)
+                else:
+                    tgt_load = self._clonar_como_load(st.target)
+                    salida.append(
+                        ast.Assign(
+                            targets=[st.target],
+                            value=ast.BinOp(left=tgt_load, op=st.op, right=st.value),
+                        )
+                    )
             elif isinstance(st, ast.For) and not self._es_for_directo(st):
                 tmp = self._nuevo_tmp("it")
                 salida.append(
@@ -1291,11 +1312,44 @@ class CodificadorADN:
                 raise ConversionError(f"Objetivo de asignación no soportado: {type(tgt).__name__}")
             return
 
-        # 5. Return
+        # CAMBIO (Ampliación Bloque 2 - AugAssign nativo): emite `_asignacionAumentada`.
+        if isinstance(st, ast.AugAssign):
+            self._elegir(nodo_bloque, bg._asignacion)
+            self._elegir(bg._asignacion, bg._asignacionAumentada)
+            if isinstance(st.target, ast.Name):
+                self._emit(0)  # _variable
+                self._emit_variable(st.target.id)
+            else:
+                self._emit(1)  # _indexacion
+                self._emit_base_indice(st.target.value)
+                self._emit_indice_o_slice(st.target.slice)
+            op_idx = {
+                ast.Add: 0,
+                ast.Sub: 1,
+                ast.Mult: 2,
+                ast.Div: 3,
+                ast.FloorDiv: 4,
+                ast.Mod: 5,
+            }[type(st.op)]
+            self._emit(op_idx)
+            self._emit_dato_u_operacion(st.value)
+            return
+
+        # 5. Return (CAMBIO Bloque 1: permite `_operacion` directo sin `next(iter)`).
         if isinstance(st, ast.Return):
             self._elegir(nodo_bloque, bg._return)
             if st.value is None:
                 self._emit(1)  # _stop
+            elif self._es_operacion(st.value) and not (
+                isinstance(st.value, ast.UnaryOp)
+                and isinstance(st.value.op, ast.USub)
+                and isinstance(st.value.operand, ast.Constant)
+                and isinstance(st.value.operand.value, (int, float))
+                and not isinstance(st.value.operand.value, bool)
+            ):
+                self._emit(0)
+                self._emit(2)  # _operacion
+                self._emit_operacion(st.value)
             else:
                 self._emit(0)
                 self._emit(0)  # _dato
@@ -1908,7 +1962,7 @@ class CodificadorADN:
                 self._emit(0)
                 self._emit_condicion(ast.Constant(False))
                 return
-            # Si todas las claves son strings simples, usar `_diccionario`; si no, `dict([(k, v), ...])`
+            # CAMBIO (Ampliación Bloque 1): permite `_operacion` directa en valores de dict.
             if all(
                 isinstance(k, ast.Constant)
                 and isinstance(k.value, str)
@@ -1919,8 +1973,17 @@ class CodificadorADN:
                 self._elegir(bg._conjunto, bg._diccionario)
                 for i, (k, v) in enumerate(zip(expr.keys, expr.values)):
                     self._emit_string_literal(k.value)
-                    self._emit(0)  # _dato
-                    self._emit_dato(v)
+                    if self._es_operacion(v) and not (
+                        isinstance(v, ast.UnaryOp)
+                        and isinstance(v.op, ast.USub)
+                        and isinstance(v.operand, ast.Constant)
+                        and isinstance(v.operand.value, (int, float))
+                    ):
+                        self._emit(2)  # _operacion
+                        self._emit_operacion(v)
+                    else:
+                        self._emit(0)  # _dato
+                        self._emit_dato(v)
                     self._emit(0 if i < len(expr.keys) - 1 else 1)
                 return
             pares = [
@@ -2080,37 +2143,15 @@ class CodificadorADN:
 
         raise ConversionError(f"Expresión `_dato` no soportada: {ast.dump(expr)}")
 
+    # CAMBIO (Ampliación Bloque 1): emite `(<operacion>)` con `_operacionParentesis`
+    # en lugar de envolver con `next(iter([<op> for op in "a"]))`.
     def _emit_operacion_como_dato(self, expr: ast.expr) -> None:
         """
-        Cuando una `_operacion` (como `a + b`) aparece en una posición donde la
-        gramática solo acepta `_dato` (p. ej. dentro de una lista `[a + b]`), la
-        envuelve en `next(iter([<op> for t in "a"]))`, que es 100% `_dato` válido
-        y evalúa al valor exacto de `<op>`.
+        Cuando una `_operacion` aparece donde la gramática espera `_dato`, la
+        emite directamente como `_operacionParentesis` (`(<op>)`).
         """
-        self._elegir(bg._dato, bg._builtin)
-        self._elegir(bg._builtin, bg._builtinIteracion)
-        self._elegir(bg._builtinIteracion, bg._builtinIteracionBasica)
-        self._elegir_prefijo(bg._builtinIteracionBasica, "next(")
-        # _argumentos -> 1 posicional -> iter([...])
-        self._emit(0)  # posicionales
-        self._emit(0)  # _dato (sin *)
-        self._elegir(bg._dato, bg._builtin)
-        self._elegir(bg._builtin, bg._builtinIteracion)
-        self._elegir(bg._builtinIteracion, bg._builtinIteracionBasica)
-        self._elegir_prefijo(bg._builtinIteracionBasica, "iter(")
-        # _argumentos -> 1 posicional -> [<op> for t in "a"]
-        self._emit(0)
-        self._emit(0)
-        self._elegir(bg._dato, bg._comprehension)
-        self._elegir(bg._comprehension, bg._listComprehension)
-        self._emit_dato_u_operacion(expr)
-        self._emit_variable(self._nuevo_tmp("op"))
-        self._emit_dato(ast.Constant("a"))
-        self._emit(1)  # sin if
-        self._emit(1)  # fin posicionales de iter
-        self._emit(1)  # sin keywords en iter
-        self._emit(1)  # fin posicionales de next
-        self._emit(1)  # sin keywords en next
+        self._elegir(bg._dato, bg._operacionParentesis)
+        self._emit_operacion(expr)
 
     def _emit_fstring_como_dato(self, node: ast.JoinedStr) -> None:
         # Convertir cualquier f-string general a concatenación `str(...) + ...`
@@ -2137,20 +2178,22 @@ class CodificadorADN:
 
     # --- Operaciones ---
 
+    # CAMBIO (Ampliación Bloques 1 y 2): `_negacionUnaria` (`-(...)`) y
+    # `_divisionEntera` (`//`) nativos, además de operandos aritméticos ampliados.
     def _emit_operacion(self, expr: ast.expr) -> None:
-        # 1. Aritméticas (+, -, *, /, %, **) y sorteos (//, -x)
+        # 1. Aritméticas (+, -, *, /, //, %, **, -x)
         if isinstance(expr, ast.UnaryOp) and isinstance(expr.op, ast.USub):
-            expr = ast.BinOp(left=ast.Constant(0), op=ast.Sub(), right=expr.operand)
-
-        if isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.FloorDiv):
-            # a // b -> int(a / b) no es _operacion; si estamos en _operacion, usar `int(a / b) + 0`
-            div_call = ast.Call(
-                func=ast.Name(id="int", ctx=ast.Load()),
-                args=[ast.BinOp(left=expr.left, op=ast.Div(), right=expr.right)],
-                keywords=[],
-            )
-            self._emit_operacion(ast.BinOp(left=div_call, op=ast.Add(), right=ast.Constant(0)))
-            return
+            if (
+                isinstance(expr.operand, ast.Constant)
+                and isinstance(expr.operand.value, (int, float))
+                and not isinstance(expr.operand.value, bool)
+            ):
+                expr = ast.BinOp(left=ast.Constant(0), op=ast.Sub(), right=expr.operand)
+            else:
+                self._elegir(bg._operacion, bg._operacionAritmetica)
+                self._elegir(bg._operacionAritmetica, bg._negacionUnaria)
+                self._emit_operando_aritmetico(expr.operand)
+                return
 
         if isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.BitXor):
             # a ^ b -> (a | b) & ~(a & b)
@@ -2166,7 +2209,7 @@ class CodificadorADN:
             return
 
         if isinstance(expr, ast.BinOp) and isinstance(
-            expr.op, (ast.Add, ast.Sub, ast.Mult, ast.Div, ast.Mod, ast.Pow)
+            expr.op, (ast.Add, ast.Sub, ast.Mult, ast.Div, ast.FloorDiv, ast.Mod, ast.Pow)
         ):
             self._elegir(bg._operacion, bg._operacionAritmetica)
             mapa = {
@@ -2174,12 +2217,13 @@ class CodificadorADN:
                 ast.Sub: bg._resta,
                 ast.Mult: bg._multiplicacion,
                 ast.Div: bg._division,
+                ast.FloorDiv: bg._divisionEntera,
                 ast.Mod: bg._modulo,
                 ast.Pow: bg._potencia,
             }
             self._elegir(bg._operacionAritmetica, mapa[type(expr.op)])
-            self._emit_operando_aritmetico(expr.left)
-            self._emit_operando_aritmetico(expr.right)
+            self._emit_operando_aritmetico(expr.left, padre_op=expr.op, es_derecho=False)
+            self._emit_operando_aritmetico(expr.right, padre_op=expr.op, es_derecho=True)
             return
 
         # 2. Lógicas (and, or, not, comparaciones)
@@ -2214,13 +2258,54 @@ class CodificadorADN:
 
         raise ConversionError(f"Operación no soportada: {ast.dump(expr)}")
 
-    def _emit_operando_aritmetico(self, expr: ast.expr) -> None:
-        # Eleccion([_variable, _numero, _llamadaFuncion, _operacion])
+    @staticmethod
+    def _precedencia_op(op: ast.operator) -> int:
+        if isinstance(op, (ast.Add, ast.Sub)):
+            return 1
+        if isinstance(op, (ast.Mult, ast.Div, ast.FloorDiv, ast.Mod)):
+            return 2
+        if isinstance(op, ast.Pow):
+            return 3
+        return 0
+
+    def _requiere_parentesis(
+        self, expr: ast.expr, padre_op: Optional[ast.operator], es_derecho: bool
+    ) -> bool:
+        if isinstance(expr, (ast.BoolOp, ast.Compare)):
+            return True
+        if isinstance(expr, ast.BinOp):
+            if padre_op is None:
+                return True
+            p_hijo = self._precedencia_op(expr.op)
+            p_padre = self._precedencia_op(padre_op)
+            if p_hijo == 0 or p_padre == 0:
+                return True
+            if p_hijo < p_padre:
+                return True
+            if p_hijo == p_padre:
+                if isinstance(padre_op, ast.Pow):
+                    return not es_derecho
+                if es_derecho and not isinstance(padre_op, (ast.Add, ast.Mult)):
+                    return True
+                if es_derecho and isinstance(padre_op, ast.Mult) and isinstance(expr.op, (ast.Div, ast.FloorDiv, ast.Mod)):
+                    return True
+            return False
+        return False
+
+    # CAMBIO (Ampliación Bloque 1): usa directamente `_indexacion`, `_builtin`,
+    # `_string`, `_conjunto`, `_leerAtributoClase`, `_invocarMetodo` y `_operacionParentesis`
+    # en operandos aritméticos, eliminando `(True and next(iter(...)))`.
+    def _emit_operando_aritmetico(
+        self,
+        expr: ast.expr,
+        padre_op: Optional[ast.operator] = None,
+        es_derecho: bool = False,
+    ) -> None:
         if isinstance(expr, ast.Name) and expr.id not in _BUILTIN_TIPOS:
-            self._emit(0)
+            self._emit(0)  # _variable
             self._emit_variable(expr.id)
         elif isinstance(expr, ast.Constant) and isinstance(expr.value, (int, float, complex)) and not isinstance(expr.value, bool):
-            self._emit(1)
+            self._emit(1)  # _numero
             self._emit_numero(expr.value)
         elif (
             isinstance(expr, ast.UnaryOp)
@@ -2229,29 +2314,90 @@ class CodificadorADN:
             and isinstance(expr.operand.value, (int, float))
             and not isinstance(expr.operand.value, bool)
         ):
-            self._emit(1)
+            self._emit(1)  # _numero negativo
             self._emit_numero(-expr.operand.value)
         elif isinstance(expr, ast.Call) and isinstance(expr.func, ast.Name) and expr.func.id not in _BUILTINS_CON_ARGS:
-            self._emit(2)
+            self._emit(2)  # _llamadaFuncion
             self._emit_llamada_funcion(expr)
         elif self._es_operacion(expr):
-            self._emit(3)
-            self._emit_operacion(expr)
+            if self._requiere_parentesis(expr, padre_op, es_derecho):
+                self._emit(10)  # _operacionParentesis
+                self._emit_operacion(expr)
+            else:
+                self._emit(3)  # _operacion
+                self._emit_operacion(expr)
+        elif isinstance(expr, ast.Subscript) and isinstance(expr.value, (ast.Name, ast.Call)):
+            self._emit(4)  # _indexacion
+            self._emit_base_indice(expr.value)
+            self._emit_indice_o_slice(expr.slice)
+        elif (
+            isinstance(expr, ast.Call)
+            and isinstance(expr.func, ast.Name)
+            and expr.func.id in _BUILTINS_CON_ARGS
+            and (expr.args or expr.keywords)
+        ):
+            self._emit(5)  # _builtin
+            self._emit_builtin_call(expr)
+        elif isinstance(expr, ast.Constant) and isinstance(expr.value, str):
+            if _RE_PALABRA_STRING.match(expr.value):
+                self._emit(6)  # _string
+                self._emit_string_literal(expr.value)
+            else:
+                self._emit(10)  # _operacionParentesis (concat chr)
+                self._emit_operacion(self._construir_expr_string_general(expr.value))
+        elif isinstance(
+            expr, (ast.List, ast.Tuple, ast.Set, ast.Dict, ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)
+        ):
+            self._emit(7)  # _conjunto
+            if isinstance(expr, ast.List) and not expr.elts:
+                self._elegir(bg._conjunto, bg._comprehension)
+                self._elegir(bg._comprehension, bg._listComprehension)
+                self._emit_dato_u_operacion(ast.Constant(0))
+                self._emit_variable(self._nuevo_tmp("v"))
+                self._emit_dato(ast.Constant("a"))
+                self._emit(0)
+                self._emit_condicion(ast.Constant(False))
+            elif isinstance(expr, ast.List):
+                self._elegir(bg._conjunto, bg._lista)
+                self._emit_argumentos_posicionales(expr.elts)
+            elif isinstance(expr, ast.Tuple) and expr.elts:
+                self._elegir(bg._conjunto, bg._tupla)
+                self._emit_argumentos_posicionales(expr.elts)
+            elif isinstance(expr, ast.Set) and expr.elts:
+                self._elegir(bg._conjunto, bg._set)
+                self._emit_argumentos_posicionales(expr.elts)
+            elif isinstance(expr, ast.Dict) and expr.keys:
+                self._emit_dato_solo_conjunto_dict(expr)
+            elif isinstance(expr, (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)):
+                self._elegir(bg._conjunto, bg._comprehension)
+                self._emit_comprehension(expr)
+            else:
+                # Tupla/Set/Dict vacío -> reenvía vía _dato
+                raise ConversionError(f"Conjunto vacío inesperado en operando: {ast.dump(expr)}")
+        elif isinstance(expr, ast.Attribute) and isinstance(expr.value, ast.Name):
+            self._emit(8)  # _leerAtributoClase
+            self._emit_variable(expr.value.id)
+            self._emit_variable(expr.attr)
+        elif isinstance(expr, ast.Call) and isinstance(expr.func, ast.Attribute) and self._es_cadena_metodos_directa(expr):
+            self._emit(9)  # _invocarMetodo
+            self._emit_invocar_metodo(expr)
         else:
-            # Cualquier otro `_dato` (p. ej. `len(x)`, `a[0]`, `"hola"`) envuelto como
-            # `next(iter(...))` o en `_operacion` no: podemos usar `_operacion` -> `dato & dato`? No,
-            # `(dato if True else dato)` tampoco está en operando aritmético;
-            # en cambio `((lambda: dato)())` no: la forma más limpia es envolverlo en
-            # `_operacion` -> `_operacionBitwise`? No, eso cambia tipo si es float/str.
-            # En Python, `operando` en `_suma` admite `_variable | _numero | _llamadaFuncion | _operacion`.
-            # Pero `_operacion` -> `_operacionLogica` -> `_operacionOr` -> `(False or dato)` devuelve
-            # exactamente `dato` si `dato` es truthy, y `(True and dato)` devuelve **SIEMPRE** `dato`
-            # (cualquier tipo: int, float, str, list, 0, "", None)! ¡BRILLANTE!
-            self._emit(3)  # _operacion
+            self._emit(3)  # _operacion fallback
             self._elegir(bg._operacion, bg._operacionLogica)
             self._elegir(bg._operacionLogica, bg._operacionAnd)
             self._emit_condicion(ast.Constant(True))
             self._emit_condicion_como_dato_exacto(expr)
+
+    def _emit_dato_solo_conjunto_dict(self, expr: ast.Dict) -> None:
+        self._elegir(bg._conjunto, bg._diccionario)
+        for i, (k, v) in enumerate(zip(expr.keys, expr.values)):
+            if isinstance(k, ast.Constant) and isinstance(k.value, str) and _RE_PALABRA_STRING.match(k.value):
+                self._emit_string_literal(k.value)
+            else:
+                raise ConversionError(f"Clave dict no soportada en operando: {ast.dump(k)}")
+            self._emit(0)
+            self._emit_dato(v)
+            self._emit(0 if i < len(expr.keys) - 1 else 1)
 
     def _emit_condicion_como_dato_exacto(self, expr: ast.expr) -> None:
         """Emite una `_condicion` que evalúa exactamente al valor de `expr`."""
@@ -2327,11 +2473,19 @@ class CodificadorADN:
                 self._emit_operacion_logica(ast.BoolOp(op=ast.And(), values=pares))
                 return
             op = expr.ops[0]
-            if isinstance(op, (ast.In, ast.NotIn, ast.Is, ast.IsNot)):
-                # Envolver como `(True and (a in b))` porque `_comparacion` solo tiene ==,!=,>,<,>=,<=
-                self._elegir(bg._operacionLogica, bg._operacionAnd)
-                self._emit_condicion(ast.Constant(True))
-                self._emit_condicion(expr)
+            # CAMBIO (Ampliación Bloque 1): `_operacionLogica` ahora incluye
+            # `_comparacionMembership` y `_comparacionIdentidad` directamente.
+            if isinstance(op, (ast.In, ast.NotIn)):
+                self._elegir(bg._operacionLogica, bg._comparacionMembership)
+                self._emit_dato(expr.left)
+                self._emit(0 if isinstance(op, ast.In) else 1)
+                self._emit_dato(expr.comparators[0])
+                return
+            if isinstance(op, (ast.Is, ast.IsNot)):
+                self._elegir(bg._operacionLogica, bg._comparacionIdentidad)
+                self._emit_dato(expr.left)
+                self._emit(0 if isinstance(op, ast.Is) else 1)
+                self._emit_dato(expr.comparators[0])
                 return
             self._elegir(bg._operacionLogica, bg._comparacion)
             self._emit_comparacion(expr.left, op, expr.comparators[0])
@@ -2415,7 +2569,31 @@ class CodificadorADN:
             self._emit_llamada_funcion(expr)
             return
 
-        # Cualquier otra expresión en condición (`a[0]`, `obj.x`, `a + b`): `bool(expr)` vía `_llamadaFuncion`
+        # CAMBIO (Ampliación Bloque 1): `_condicion` ahora soporta `_indexacion`,
+        # `_invocarMetodo`, `_leerAtributoClase` y `_operacionParentesis` sin `bool(...)`.
+        if isinstance(expr, ast.Subscript) and isinstance(expr.value, (ast.Name, ast.Call)):
+            self._elegir(bg._condicion, bg._indexacion)
+            self._emit_base_indice(expr.value)
+            self._emit_indice_o_slice(expr.slice)
+            return
+
+        if isinstance(expr, ast.Call) and isinstance(expr.func, ast.Attribute) and self._es_cadena_metodos_directa(expr):
+            self._elegir(bg._condicion, bg._invocarMetodo)
+            self._emit_invocar_metodo(expr)
+            return
+
+        if isinstance(expr, ast.Attribute) and isinstance(expr.value, ast.Name):
+            self._elegir(bg._condicion, bg._leerAtributoClase)
+            self._emit_variable(expr.value.id)
+            self._emit_variable(expr.attr)
+            return
+
+        if self._es_operacion(expr):
+            self._elegir(bg._condicion, bg._operacionParentesis)
+            self._emit_operacion(expr)
+            return
+
+        # Fallback: cualquier otra expresión en condición (`bool(expr)`)
         self._elegir(bg._condicion, bg._llamadaFuncion)
         self._emit_llamada_funcion(
             ast.Call(func=ast.Name(id="bool", ctx=ast.Load()), args=[expr], keywords=[])
