@@ -4,3 +4,4 @@
     - sonido (solo a x1)
     - temperatura
 
+- nuevos nodos: capa(contexto para los nombres) nombre (para crear y usar un pool para nombre de variables, clases, funciones...)

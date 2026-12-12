@@ -588,3 +588,56 @@ def test_mutar_una_sola_vez_y_orquestador(tmp_path):
     assert res_evo.generaciones[0].intentos_totales == 1
     assert res_evo.generaciones[0].viables_guardados == 1
     assert res_evo.motivo_parada == "ejecucion_unica_completada"
+
+
+# CAMBIO (Ampliación gramática Bloques 1 y 2): valida expresiones limpias en seed.py
+# sin `True and` / `next(iter)` / `chr(95)`, nuevas reglas (`//`, `-x`, `+=`, `*=`)
+# y recompilación parcial consistente en todos los nodos nuevos.
+def test_gramatica_ampliada_bloques_1_y_2():
+    from python_a_adn import codigo_a_adn
+
+    adn_seed = _adn_seed_minimo()
+    _, cod_seed, _ = compilar_arbol(adn_seed)
+    assert "True and" not in cod_seed
+    assert "next(iter(" not in cod_seed
+    assert "chr(95)" not in cod_seed
+    assert "dict([" not in cod_seed
+    assert "if epi.activo(canal):" in cod_seed
+    assert "return valor / (1.0 + abs(valor))" in cod_seed
+
+    script = """
+def calc(aa, bb):
+    cc = aa // bb
+    dd = -(aa)
+    aa += 2
+    xs = [1, 2, 3]
+    xs[0] *= 5
+    if xs[0] and not ("z_a" in {"x": 1}):
+        return cc + dd + xs[0]
+    return 0
+
+resPos = calc(7, 2)
+resNeg = calc(-7, 2)
+msg = "hola_mundo 2"
+"""
+    conv = codigo_a_adn(script)
+    assert "True and" not in conv.codigo_recompilado
+    assert "next(iter(" not in conv.codigo_recompilado
+    assert "chr(95)" not in conv.codigo_recompilado
+    assert " // " in conv.codigo_recompilado
+    assert " += " in conv.codigo_recompilado
+    assert " *= " in conv.codigo_recompilado
+
+    ns: dict = {}
+    exec(conv.imports + "\n" + conv.codigo_recompilado, ns)
+    assert ns["resPos"] == (3 - 7 + 5)
+    assert ns["resNeg"] == (-4 + 7 + 5)
+    assert ns["msg"] == "hola_mundo 2"
+
+    # Recompilación parcial sobre todos los nodos mutables del árbol ampliado
+    arbol, _, _ = compilar_arbol(conv.adn)
+    for nodo, _, fn in listar_nodos_mutables(arbol, adn=conv.adn):
+        trozo = conv.adn[nodo.adn_offset_min : nodo.adn_offset_max + 1]
+        g = Genoma.desde_lista(trozo)
+        fn().compilar(g)
+        assert g._dna.elementos_restantes() == 0
