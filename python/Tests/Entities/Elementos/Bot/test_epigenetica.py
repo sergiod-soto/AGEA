@@ -169,7 +169,12 @@ def test_compilacion_diferenciacion_clones_con_mismo_adn():
     - En la hija diferenciada (canal 3 OFF heredado vía Genoma), el mismo
       código salta el bloque y solo ejecuta `e2 = 9`.
     """
-    raiz = Nodo("_prog_test", [_importsHardCoded, _codigoInyectado, _codigo])
+    # CAMBIO (Contexto de variables): se envuelve `_prog_test` en `ContextoVariables`
+    # porque `_asignacion` ahora registra variables mediante `DefinirVariable`.
+    raiz = Nodo(
+        "_prog_test",
+        [Nodo.ContextoVariables([_importsHardCoded, _codigoInyectado, _codigo], iniciales=("epi",))],
+    )
 
     # En _codigo: índice 10 = _epigenetica -> 0 (_bloqueEpigenetico) -> canal 3
     # interior: 1 (_asignacion) -> 0 (simple) a1 = 5 (integer: rama 1 -> digitoNoCero[4]='5' -> stop 1), 1 (_stop)
@@ -236,3 +241,53 @@ def test_identificador_seguro_y_ambito_reservados():
     ).compilar(g)
     assert firma == "self_2, x, x_2"
     assert g.contexto.pila_nombres == []
+
+
+# CAMBIO (Puntos 5 y 6): valida `with Genoma.desde_lista(...)` y protección de builtins/`epi`.
+def test_context_manager_desde_lista_y_proteccion_builtins():
+    from Core.Entities.Elementos.Simples.Bot.ADN.empaquetador import ADNSobranteError
+
+    with Genoma.desde_lista([]) as g:
+        ctx = Nodo.ContextoVariables(
+            [
+                Nodo.DefinirVariable("int"),
+                " ",
+                Nodo.DefinirVariable("epi"),
+                " ",
+                Nodo.IdentificadorSeguro("len", proteger_builtins=True),
+            ]
+        )
+        res = ctx.compilar(g)
+    assert res == "int_ epi_ len_"
+
+    with pytest.raises(ADNSobranteError):
+        with Genoma.desde_lista([0, 1]) as g_sobrante:
+            Nodo("_vacio", []).compilar(g_sobrante)
+
+
+# CAMBIO (Punto 4): valida captura de `contexto_entrada` y recompilación parcial con `contexto_inicial`.
+def test_instantanea_contexto_entrada_y_recompilacion_parcial():
+    nodo_uso = Nodo("_uso", [Nodo.UsarVariable()])
+    nodo_despues = Nodo("_def", [Nodo.DefinirVariable("tarde")])
+    raiz = Nodo(
+        "_raiz",
+        [
+            Nodo.ContextoVariables(
+                [nodo_uso, " | ", nodo_despues],
+                iniciales=("epi",),
+            )
+        ],
+    )
+
+    with Genoma.desde_lista([0, 0]) as g:
+        assert raiz.compilar(g) == "epi | tarde"
+
+    assert nodo_uso.contexto_entrada is not None
+    # La instantánea de `nodo_uso` no contiene `"tarde"` porque se registró después
+    assert "tarde" not in nodo_uso.contexto_entrada._ubicaciones
+    assert "epi" in nodo_uso.contexto_entrada._ubicaciones
+
+    # Recompilación aislada del subnodo usando su `contexto_entrada`
+    subnodo = Nodo("_uso", [Nodo.UsarVariable()])
+    with Genoma.desde_lista([0, 0], contexto_inicial=nodo_uso.contexto_entrada) as g_sub:
+        assert subnodo.compilar(g_sub) == "epi"
