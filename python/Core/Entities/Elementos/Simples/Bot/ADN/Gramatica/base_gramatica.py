@@ -14,34 +14,40 @@ from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.epigenetica_gramatica imp
 )
 
 
+# CAMBIO (Contexto de variables en _programa): abre el `ContextoVariables` raíz
+# con `epi` pre-registrado desde `inyeccion.py`.
 def _programa():
     return Nodo(
         "_programa",
         [
-            "#---------------------------------\n",
-            _importsHardCoded,  # ----------------------    Imports que todos los bots disponen sin coste
-            "\n",
-            "#---------------------------------\n",
-            "# Codigo Inyectado\n",
-            "#---------------------------------\n",
-            _codigoInyectado,  # -----------------------   Codigo inyectado a mano
-            "\n",
-            "#---------------------------------\n",
-            "# Funciones:\n",
-            "#---------------------------------\n",
-            _funciones,
-            "\n",
-            "#---------------------------------\n",
-            "# Codigo:\n",
-            "#---------------------------------\n",
-            _codigo,
+            Nodo.ContextoVariables(
+                [
+                    "#---------------------------------\n",
+                    _importsHardCoded,  # ----------------------    Imports que todos los bots disponen sin coste
+                    "\n",
+                    "#---------------------------------\n",
+                    "# Codigo Inyectado\n",
+                    "#---------------------------------\n",
+                    _codigoInyectado,  # -----------------------   Codigo inyectado a mano
+                    "\n",
+                    "#---------------------------------\n",
+                    "# Funciones:\n",
+                    "#---------------------------------\n",
+                    _funciones,
+                    "\n",
+                    "#---------------------------------\n",
+                    "# Codigo:\n",
+                    "#---------------------------------\n",
+                    _codigo,
+                ],
+                iniciales=("epi",),
+            )
         ],
     )
 
 
-# CAMBIO (Ampliación Bloque 2 - _asignacion): se añade `_asignacionAumentada`
-# (`+=`, `-=`, `*=`, `/=`, `//=`, `%=`) al final de la elección para preservar
-# los índices previos.
+# CAMBIO (Contexto de variables en _asignacion): el lado izquierdo de la asignación
+# simple se registra con `_definirVariable`.
 def _asignacion():
     return Nodo(
         "_asignacion",
@@ -49,7 +55,7 @@ def _asignacion():
             Nodo.Eleccion(
                 [
                     [
-                        _variable,
+                        _definirVariable,
                         " = ",
                         Nodo.Eleccion(
                             [
@@ -139,16 +145,18 @@ def _bucleAsincrono():
     )
 
 
+# CAMBIO (Contexto de variables en _forAsincrono y _withAsincrono):
+# variable de bucle/contexto con `_definirVariable` e iterable con `_usarVariable`.
 def _forAsincrono():
     return Nodo(
         "_forAsincrono",
         [
             "async for ",
-            _variable,
+            _definirVariable,
             " in ",
             Nodo.Eleccion(
                 [
-                    _variable,
+                    _usarVariable,
                     _llamadaFuncion,
                 ]
             ),
@@ -166,7 +174,7 @@ def _withAsincrono():
             "async with ",
             _llamadaFuncion,
             " as ",
-            _variable,
+            _definirVariable,
             ":\n",
             Nodo.Tab(_codigoFuncionAsincrona),
             "\n",
@@ -237,9 +245,7 @@ def _else():
     return Nodo("_else", ["else:\n", Nodo.Tab(_codigo), "\n"])
 
 
-# CAMBIO (Ampliación Bloque 1 - _condicion): se añaden `_indexacion`,
-# `_invocarMetodo`, `_leerAtributoClase` y `_operacionParentesis` al final para
-# evitar envoltorios `bool(...)` / `next(iter(...))`.
+# CAMBIO (Contexto de variables en _condicion): lectura mediante `_usarVariable`.
 def _condicion():
     return Nodo(
         "_condicion",
@@ -252,7 +258,7 @@ def _condicion():
                     _operacionLogica,
                     _bool,
                     _none,
-                    _variable,
+                    _usarVariable,
                     _llamadaFuncion,
                     _condicionEpigenetica,
                     _indexacion,
@@ -319,8 +325,7 @@ def _yield():
     )
 
 
-# CAMBIO (Sección B - B.2 en _await): se añade `_asignacionAwait` para capturar
-# el valor devuelto por `await` dentro de funciones y bucles asíncronos.
+# CAMBIO (Contexto de variables en _await y _with): uso y definición de variables.
 def _await():
     return Nodo(
         "_await",
@@ -332,7 +337,7 @@ def _await():
                         Nodo.Eleccion(
                             [
                                 _llamadaFuncion,
-                                _variable,
+                                _usarVariable,
                             ]
                         ),
                         "\n",
@@ -402,11 +407,11 @@ def _with():
             Nodo.Eleccion(
                 [
                     _llamadaFuncion,
-                    _variable,
+                    _usarVariable,
                     _invocarMetodo,
                 ]
             ),
-            Nodo.Eleccion([[" as ", _variable], _stop]),
+            Nodo.Eleccion([[" as ", _definirVariable], _stop]),
             ":\n",
             Nodo.Tab(_codigo),
             "\n",
@@ -578,31 +583,33 @@ def _parametrosDesdeArgs():
     )
 
 
+# CAMBIO (Contexto de variables en parámetros): registran el nombre único
+# resultante en el `PaginaContexto` de la función/método.
 def _parametroNormal():
-    return Nodo("_parametroNormal", [Nodo.NombreUnico(_variable)])
+    return Nodo("_parametroNormal", [Nodo.DefinirVariable(Nodo.NombreUnico(_variable))])
 
 
 def _parametroDefault():
-    return Nodo("_parametroDefault", [Nodo.NombreUnico(_variable), "=", _dato])
+    return Nodo("_parametroDefault", [Nodo.DefinirVariable(Nodo.NombreUnico(_variable)), "=", _dato])
 
 
 def _parametroAnotado():
-    return Nodo("_parametroAnotado", [Nodo.NombreUnico(_variable), ": ", _builtinTipos])
+    return Nodo("_parametroAnotado", [Nodo.DefinirVariable(Nodo.NombreUnico(_variable)), ": ", _builtinTipos])
 
 
 def _parametroAnotadoDefault():
     return Nodo(
         "_parametroAnotadoDefault",
-        [Nodo.NombreUnico(_variable), ": ", _builtinTipos, " = ", _dato],
+        [Nodo.DefinirVariable(Nodo.NombreUnico(_variable)), ": ", _builtinTipos, " = ", _dato],
     )
 
 
 def _parametroArgs():
-    return Nodo("_parametroArgs", ["*", Nodo.NombreUnico(_variable)])
+    return Nodo("_parametroArgs", ["*", Nodo.DefinirVariable(Nodo.NombreUnico(_variable))])
 
 
 def _parametroKwargs():
-    return Nodo("_parametroKwargs", ["**", Nodo.NombreUnico(_variable)])
+    return Nodo("_parametroKwargs", ["**", Nodo.DefinirVariable(Nodo.NombreUnico(_variable))])
 
 
 def _variablesClase():
@@ -802,13 +809,14 @@ def _operacionParentesis():
     return Nodo("_operacionParentesis", ["(", _operacion, ")"])
 
 
+# CAMBIO (Contexto de variables en aritmética): usa `_usarVariable` como operando.
 def _eleccion_operando_aritmetico() -> Nodo.Eleccion:
     return Nodo(
         "_eleccion_operando_aritmetico",
         [
             Nodo.Eleccion(
                 [
-                    _variable,
+                    _usarVariable,
                     _numero,
                     _llamadaFuncion,
                     _operacion,
@@ -1080,8 +1088,18 @@ def _texto():
     )
 
 
+# CAMBIO (Contexto de variables): se definen `_definirVariable` y `_usarVariable`
+# manteniendo `_variable` para nombres libres (atributos, métodos, kwargs).
 def _variable():
     return Nodo("_variable", [Nodo.IdentificadorSeguro([_letra, _textoLetrasNumeros])])
+
+
+def _definirVariable():
+    return Nodo("_definirVariable", [Nodo.DefinirVariable(_variable)])
+
+
+def _usarVariable():
+    return Nodo("_usarVariable", [Nodo.UsarVariable()])
 
 
 def _funciones():
@@ -1294,7 +1312,7 @@ def _stringF():
                         "{",
                         Nodo.Eleccion(
                             [
-                                _variable,
+                                _usarVariable,
                                 _numero,
                                 _bool,
                                 _none,
@@ -1673,7 +1691,7 @@ def _digito():
     )
 
 
-# CAMBIO (Ampliación Bloque 1 - _dato): añade `_operacionParentesis` al final.
+# CAMBIO (Contexto de variables en _dato): lectura mediante `_usarVariable`.
 def _dato():
     return Nodo(
         "_dato",
@@ -1686,7 +1704,7 @@ def _dato():
                     _none,
                     _conjunto,
                     _elipsis,
-                    _variable,
+                    _usarVariable,
                     _declaracionFuncionLambda,
                     _leerAtributoClase,
                     _llamadaFuncion,
@@ -1744,14 +1762,16 @@ def _mascaraShiftDerecha():
     return Nodo("_mascaraShiftDerecha", [_dato, ">>", _dato])
 
 
+# CAMBIO (Contexto de variables en bucles for): target con `_definirVariable`
+# e iterables/límites con `_usarVariable`.
 def _forLista():
     return Nodo(
         "_forLista",
         [
             "for ",
-            _variable,
+            _definirVariable,
             " in ",
-            _variable,
+            _usarVariable,
             ":",
             "\n",
             Nodo.Tab(_codigoBucle),
@@ -1765,11 +1785,11 @@ def _forIndice():
         "_forIndice",
         [
             "for ",
-            _variable,
+            _definirVariable,
             ", ",
-            _variable,
+            _definirVariable,
             " in enumerate(",
-            _variable,
+            _usarVariable,
             ", start=",
             _integer,
             "):",
@@ -1785,22 +1805,22 @@ def _forNumerico():
         "_forNumerico",
         [
             "for ",
-            _variable,
+            _definirVariable,
             " in range(",
             Nodo.Eleccion(
                 [
-                    [Nodo.Eleccion([_integer, _variable, _llamadaFuncion])],
+                    [Nodo.Eleccion([_integer, _usarVariable, _llamadaFuncion])],
                     [
-                        Nodo.Eleccion([_integer, _variable, _llamadaFuncion]),
+                        Nodo.Eleccion([_integer, _usarVariable, _llamadaFuncion]),
                         ", ",
-                        Nodo.Eleccion([_integer, _variable, _llamadaFuncion]),
+                        Nodo.Eleccion([_integer, _usarVariable, _llamadaFuncion]),
                     ],
                     [
-                        Nodo.Eleccion([_integer, _variable, _llamadaFuncion]),
+                        Nodo.Eleccion([_integer, _usarVariable, _llamadaFuncion]),
                         ", ",
-                        Nodo.Eleccion([_integer, _variable, _llamadaFuncion]),
+                        Nodo.Eleccion([_integer, _usarVariable, _llamadaFuncion]),
                         ", ",
-                        Nodo.Eleccion([_integer, _variable, _llamadaFuncion]),
+                        Nodo.Eleccion([_integer, _usarVariable, _llamadaFuncion]),
                     ],
                 ]
             ),
@@ -1832,9 +1852,9 @@ def _forDictKeys():
         "_forDictKeys",
         [
             "for ",
-            _variable,
+            _definirVariable,
             " in ",
-            _variable,
+            _usarVariable,
             ".keys():",
             "\n",
             Nodo.Tab(_codigoBucle),
@@ -1848,9 +1868,9 @@ def _forDictValues():
         "_forDictValues",
         [
             "for ",
-            _variable,
+            _definirVariable,
             " in ",
-            _variable,
+            _usarVariable,
             ".values():",
             "\n",
             Nodo.Tab(_codigoBucle),
@@ -1864,11 +1884,11 @@ def _forDictItems():
         "_forDictItems",
         [
             "for ",
-            _variable,
+            _definirVariable,
             ", ",
-            _variable,
+            _definirVariable,
             " in ",
-            _variable,
+            _usarVariable,
             ".items():",
             "\n",
             Nodo.Tab(_codigoBucle),
@@ -1893,18 +1913,24 @@ def _comprehension():
     )
 
 
+# CAMBIO (Contexto de variables en comprehensions): cada comprehension abre su
+# `ContextoVariables` y define la variable de iteración con `_definirVariable`.
 def _listComprehension():
     return Nodo(
         "_listComprehension",
         [
-            "[",
-            _expresionSimple,
-            " for ",
-            _variable,
-            " in ",
-            _dato,
-            Nodo.Eleccion([[" if ", _condicion], _stop]),
-            "]",
+            Nodo.ContextoVariables(
+                [
+                    "[",
+                    _expresionSimple,
+                    " for ",
+                    _definirVariable,
+                    " in ",
+                    _dato,
+                    Nodo.Eleccion([[" if ", _condicion], _stop]),
+                    "]",
+                ]
+            )
         ],
     )
 
@@ -1913,16 +1939,20 @@ def _dictComprehension():
     return Nodo(
         "_dictComprehension",
         [
-            "{",
-            _expresionSimple,
-            ": ",
-            _expresionSimple,
-            " for ",
-            _variable,
-            " in ",
-            _dato,
-            Nodo.Eleccion([[" if ", _condicion], _stop]),
-            "}",
+            Nodo.ContextoVariables(
+                [
+                    "{",
+                    _expresionSimple,
+                    ": ",
+                    _expresionSimple,
+                    " for ",
+                    _definirVariable,
+                    " in ",
+                    _dato,
+                    Nodo.Eleccion([[" if ", _condicion], _stop]),
+                    "}",
+                ]
+            )
         ],
     )
 
@@ -1931,14 +1961,18 @@ def _setComprehension():
     return Nodo(
         "_setComprehension",
         [
-            "{",
-            _expresionSimple,
-            " for ",
-            _variable,
-            " in ",
-            _dato,
-            Nodo.Eleccion([[" if ", _condicion], _stop]),
-            "}",
+            Nodo.ContextoVariables(
+                [
+                    "{",
+                    _expresionSimple,
+                    " for ",
+                    _definirVariable,
+                    " in ",
+                    _dato,
+                    Nodo.Eleccion([[" if ", _condicion], _stop]),
+                    "}",
+                ]
+            )
         ],
     )
 
@@ -1947,14 +1981,18 @@ def _generatorExpression():
     return Nodo(
         "_generatorExpression",
         [
-            "(",
-            _expresionSimple,
-            " for ",
-            _variable,
-            " in ",
-            _dato,
-            Nodo.Eleccion([[" if ", _condicion], _stop]),
-            ")",
+            Nodo.ContextoVariables(
+                [
+                    "(",
+                    _expresionSimple,
+                    " for ",
+                    _definirVariable,
+                    " in ",
+                    _dato,
+                    Nodo.Eleccion([[" if ", _condicion], _stop]),
+                    ")",
+                ]
+            )
         ],
     )
 
@@ -1983,12 +2021,14 @@ def _continue():
     return Nodo("_continue", ["continue", "\n"])
 
 
+# CAMBIO (Contexto de variables en match): sujeto y clase con `_usarVariable`,
+# captura con `_definirVariable`.
 def _match():
     return Nodo(
         "_match",
         [
             "match ",
-            Nodo.Eleccion([_variable, _llamadaFuncion]),
+            Nodo.Eleccion([_usarVariable, _llamadaFuncion]),
             ":",
             "\n",
             Nodo.Tab(
@@ -2070,14 +2110,14 @@ def _patronElementos():
 
 def _patronClase():
     return Nodo(
-        "_patronClase", [_variable, "(", Nodo.Eleccion([_patronElementos, _stop]), ")"]
+        "_patronClase", [_usarVariable, "(", Nodo.Eleccion([_patronElementos, _stop]), ")"]
     )
 
 
 def _patronGuarda():
     return Nodo(
         "_patronGuarda",
-        [Nodo.Eleccion([_variable, _patronSimple]), " if ", _condicion],
+        [Nodo.Eleccion([_definirVariable, _patronSimple]), " if ", _condicion],
     )
 
 
@@ -2103,25 +2143,29 @@ def _declaracionFuncion():
     )
 
 
+# CAMBIO (Contexto de variables en funciones): registra el nombre de la función
+# en el contexto padre con `_definirVariable` y abre `ContextoVariables` propio.
 def _declaracionFuncionNormal():
     return Nodo(
         "_declaracionFuncionNormal",
         [
             "def ",
-            _variable,
-            Nodo.AmbitoNombres(
-                [
-                    "(",
-                    _parametrosCuerpo,
-                    "):\n",
-                    Nodo.Tab(
-                        [
-                            Nodo.Eleccion([_declaracionGlobal, _stop]),
-                            Nodo.Eleccion([[_pass], [_codigoFuncion]]),
-                        ]
-                    ),
-                    "\n",
-                ]
+            _definirVariable,
+            Nodo.ContextoVariables(
+                Nodo.AmbitoNombres(
+                    [
+                        "(",
+                        _parametrosCuerpo,
+                        "):\n",
+                        Nodo.Tab(
+                            [
+                                Nodo.Eleccion([_declaracionGlobal, _stop]),
+                                Nodo.Eleccion([[_pass], [_codigoFuncion]]),
+                            ]
+                        ),
+                        "\n",
+                    ]
+                )
             ),
         ],
     )
@@ -2132,20 +2176,22 @@ def _declaracionFuncionAsincrona():
         "_declaracionFuncionAsincrona",
         [
             "async def ",
-            _variable,
-            Nodo.AmbitoNombres(
-                [
-                    "(",
-                    _parametrosCuerpo,
-                    "):\n",
-                    Nodo.Tab(
-                        [
-                            Nodo.Eleccion([_declaracionGlobal, _stop]),
-                            Nodo.Eleccion([[_pass], [_codigoFuncionAsincrona]]),
-                        ]
-                    ),
-                    "\n",
-                ]
+            _definirVariable,
+            Nodo.ContextoVariables(
+                Nodo.AmbitoNombres(
+                    [
+                        "(",
+                        _parametrosCuerpo,
+                        "):\n",
+                        Nodo.Tab(
+                            [
+                                Nodo.Eleccion([_declaracionGlobal, _stop]),
+                                Nodo.Eleccion([[_pass], [_codigoFuncionAsincrona]]),
+                            ]
+                        ),
+                        "\n",
+                    ]
+                )
             ),
         ],
     )
@@ -2156,34 +2202,42 @@ def _declaracionFuncionGeneradora():
         "_declaracionFuncionGeneradora",
         [
             "def ",
-            _variable,
-            Nodo.AmbitoNombres(
-                [
-                    "(",
-                    _parametrosCuerpo,
-                    "):\n",
-                    Nodo.Tab(
-                        [
-                            Nodo.Eleccion([_declaracionGlobal, _stop]),
-                            _codigoGenerador,
-                        ]
-                    ),
-                    "\n",
-                ]
+            _definirVariable,
+            Nodo.ContextoVariables(
+                Nodo.AmbitoNombres(
+                    [
+                        "(",
+                        _parametrosCuerpo,
+                        "):\n",
+                        Nodo.Tab(
+                            [
+                                Nodo.Eleccion([_declaracionGlobal, _stop]),
+                                _codigoGenerador,
+                            ]
+                        ),
+                        "\n",
+                    ]
+                )
             ),
         ],
     )
 
 
+# CAMBIO (Contexto de variables en lambda): abre su propio `ContextoVariables`
+# y registra sus parámetros con `DefinirVariable`.
 def _declaracionFuncionLambda():
     return Nodo(
         "_declaracionFuncionLambda",
         [
-            "(lambda ",
-            _argumentosLambda,
-            ": ",
-            _expresionSimple,
-            ")",
+            Nodo.ContextoVariables(
+                [
+                    "(lambda ",
+                    _argumentosLambda,
+                    ": ",
+                    _expresionSimple,
+                    ")",
+                ]
+            )
         ],
     )
 
@@ -2222,7 +2276,7 @@ def _lambdaPosicionales():
     return Nodo(
         "_lambdaPosicionales",
         [
-            Nodo.NombreUnico(_variable),
+            Nodo.DefinirVariable(Nodo.NombreUnico(_variable)),
             Nodo.Eleccion(
                 [
                     [", ", _lambdaPosicionales],
@@ -2252,7 +2306,7 @@ def _lambdaDefault():
     return Nodo(
         "_lambdaDefault",
         [
-            Nodo.NombreUnico(_variable),
+            Nodo.DefinirVariable(Nodo.NombreUnico(_variable)),
             "=",
             _dato,
             Nodo.Eleccion(
@@ -2274,12 +2328,12 @@ def _lambdaDesdeArgs():
                 [
                     [
                         "*",
-                        Nodo.NombreUnico(_variable),
+                        Nodo.DefinirVariable(Nodo.NombreUnico(_variable)),
                         Nodo.Eleccion(
-                            [[", ", "**", Nodo.NombreUnico(_variable)], _stop]
+                            [[", ", "**", Nodo.DefinirVariable(Nodo.NombreUnico(_variable))], _stop]
                         ),
                     ],
-                    ["**", Nodo.NombreUnico(_variable)],
+                    ["**", Nodo.DefinirVariable(Nodo.NombreUnico(_variable))],
                 ]
             )
         ],
@@ -2335,26 +2389,31 @@ def _declaracionMetodo():
 # CAMBIO (Sección B - B.3 en métodos): se permite `_declaracionGlobal` opcional
 # al inicio del cuerpo compartiendo `Nodo.AmbitoNombres` (con `self`/`cls` reservados)
 # para impedir colisiones entre `self`/`cls`, parámetros y `global`.
+# CAMBIO (Contexto de variables en métodos): abre `ContextoVariables` con
+# `self` (o `cls`) inicializado; el nombre del método sigue libre (`_variable`).
 def _declaracionMetodoNormal():
     return Nodo(
         "_declaracionMetodoNormal",
         [
             "def ",
             _variable,
-            Nodo.AmbitoNombres(
-                [
-                    "(self",
-                    Nodo.Eleccion([[", ", _parametrosCuerpo], _stop]),
-                    "):\n",
-                    Nodo.Tab(
-                        [
-                            Nodo.Eleccion([_declaracionGlobal, _stop]),
-                            Nodo.Eleccion([_pass, _codigoFuncion]),
-                        ]
-                    ),
-                    "\n",
-                ],
-                reservados=("self",),
+            Nodo.ContextoVariables(
+                Nodo.AmbitoNombres(
+                    [
+                        "(self",
+                        Nodo.Eleccion([[", ", _parametrosCuerpo], _stop]),
+                        "):\n",
+                        Nodo.Tab(
+                            [
+                                Nodo.Eleccion([_declaracionGlobal, _stop]),
+                                Nodo.Eleccion([_pass, _codigoFuncion]),
+                            ]
+                        ),
+                        "\n",
+                    ],
+                    reservados=("self",),
+                ),
+                iniciales=("self",),
             ),
         ],
     )
@@ -2366,20 +2425,23 @@ def _declaracionMetodoAsincrono():
         [
             "async def ",
             _variable,
-            Nodo.AmbitoNombres(
-                [
-                    "(self",
-                    Nodo.Eleccion([[", ", _parametrosCuerpo], _stop]),
-                    "):\n",
-                    Nodo.Tab(
-                        [
-                            Nodo.Eleccion([_declaracionGlobal, _stop]),
-                            Nodo.Eleccion([_pass, _codigoFuncionAsincrona]),
-                        ]
-                    ),
-                    "\n",
-                ],
-                reservados=("self",),
+            Nodo.ContextoVariables(
+                Nodo.AmbitoNombres(
+                    [
+                        "(self",
+                        Nodo.Eleccion([[", ", _parametrosCuerpo], _stop]),
+                        "):\n",
+                        Nodo.Tab(
+                            [
+                                Nodo.Eleccion([_declaracionGlobal, _stop]),
+                                Nodo.Eleccion([_pass, _codigoFuncionAsincrona]),
+                            ]
+                        ),
+                        "\n",
+                    ],
+                    reservados=("self",),
+                ),
+                iniciales=("self",),
             ),
         ],
     )
@@ -2392,19 +2454,21 @@ def _declaracionMetodoEstatico():
             "@staticmethod\n",
             "def ",
             _variable,
-            Nodo.AmbitoNombres(
-                [
-                    "(",
-                    _parametrosCuerpo,
-                    "):\n",
-                    Nodo.Tab(
-                        [
-                            Nodo.Eleccion([_declaracionGlobal, _stop]),
-                            Nodo.Eleccion([_pass, _codigoFuncion]),
-                        ]
-                    ),
-                    "\n",
-                ]
+            Nodo.ContextoVariables(
+                Nodo.AmbitoNombres(
+                    [
+                        "(",
+                        _parametrosCuerpo,
+                        "):\n",
+                        Nodo.Tab(
+                            [
+                                Nodo.Eleccion([_declaracionGlobal, _stop]),
+                                Nodo.Eleccion([_pass, _codigoFuncion]),
+                            ]
+                        ),
+                        "\n",
+                    ]
+                )
             ),
         ],
     )
@@ -2417,20 +2481,23 @@ def _declaracionMetodoClase():
             "@classmethod\n",
             "def ",
             _variable,
-            Nodo.AmbitoNombres(
-                [
-                    "(cls",
-                    Nodo.Eleccion([[", ", _parametrosCuerpo], _stop]),
-                    "):\n",
-                    Nodo.Tab(
-                        [
-                            Nodo.Eleccion([_declaracionGlobal, _stop]),
-                            Nodo.Eleccion([_pass, _codigoFuncion]),
-                        ]
-                    ),
-                    "\n",
-                ],
-                reservados=("cls",),
+            Nodo.ContextoVariables(
+                Nodo.AmbitoNombres(
+                    [
+                        "(cls",
+                        Nodo.Eleccion([[", ", _parametrosCuerpo], _stop]),
+                        "):\n",
+                        Nodo.Tab(
+                            [
+                                Nodo.Eleccion([_declaracionGlobal, _stop]),
+                                Nodo.Eleccion([_pass, _codigoFuncion]),
+                            ]
+                        ),
+                        "\n",
+                    ],
+                    reservados=("cls",),
+                ),
+                iniciales=("cls",),
             ),
         ],
     )
@@ -2479,11 +2546,13 @@ def _atributoClase():
     )
 
 
+# CAMBIO (Contexto de variables en atributos de clase): el objeto usa
+# `_usarVariable` y el nombre del atributo sigue libre (`_variable`).
 def _leerAtributoClase():
     return Nodo(
         "_leerAtributoClase",
         [
-            _variable,
+            _usarVariable,
             ".",
             _variable,
         ],
@@ -2494,7 +2563,7 @@ def _escribirAtributoClase():
     return Nodo(
         "_escribirAtributoClase",
         [
-            _variable,
+            _usarVariable,
             ".",
             _variable,
             " = ",
@@ -2520,20 +2589,23 @@ def _constructorClase():
         "_constructorClase",
         [
             "def __init__",
-            Nodo.AmbitoNombres(
-                [
-                    "(self",
-                    Nodo.Eleccion([[", ", _parametrosCuerpo], _stop]),
-                    "):\n",
-                    Nodo.Tab(
-                        [
-                            Nodo.Eleccion([_declaracionGlobal, _stop]),
-                            Nodo.Eleccion([_pass, _codigoFuncion]),
-                        ]
-                    ),
-                    "\n",
-                ],
-                reservados=("self",),
+            Nodo.ContextoVariables(
+                Nodo.AmbitoNombres(
+                    [
+                        "(self",
+                        Nodo.Eleccion([[", ", _parametrosCuerpo], _stop]),
+                        "):\n",
+                        Nodo.Tab(
+                            [
+                                Nodo.Eleccion([_declaracionGlobal, _stop]),
+                                Nodo.Eleccion([_pass, _codigoFuncion]),
+                            ]
+                        ),
+                        "\n",
+                    ],
+                    reservados=("self",),
+                ),
+                iniciales=("self",),
             ),
         ],
     )
@@ -2546,7 +2618,7 @@ def _pass():
 def _atributosClase():
     return Nodo(
         "_atributosClase",
-        [Nodo.Eleccion([[_variable, " = ", _dato, "\n", _atributosClase], _stop])],
+        [Nodo.Eleccion([[_definirVariable, " = ", _dato, "\n", _atributosClase], _stop])],
     )
 
 
@@ -2857,20 +2929,27 @@ def _builtin():
     )
 
 
+# CAMBIO (Contexto de variables en clases, llamadas e invocaciones):
+# registra el nombre de la clase con `_definirVariable`, abre `ContextoVariables`
+# en su cuerpo, y usa `_usarVariable` para invocar funciones, clases, métodos y `raise`.
 def _declaracionClase():
     return Nodo(
         "_declaracionClase",
         [
             "class ",
-            _variable,
+            _definirVariable,
             Nodo.Eleccion([["(", _herencia, ")"], _stop]),
             ":\n",
-            Nodo.Tab(_atributosClase),
-            "\n",
-            Nodo.Tab(_constructorClase),
-            "\n",
-            Nodo.Tab(_funcionesClase),
-            "\n",
+            Nodo.ContextoVariables(
+                [
+                    Nodo.Tab(_atributosClase),
+                    "\n",
+                    Nodo.Tab(_constructorClase),
+                    "\n",
+                    Nodo.Tab(_funcionesClase),
+                    "\n",
+                ]
+            ),
         ],
     )
 
@@ -2879,9 +2958,9 @@ def _instanciacionClase():
     return Nodo(
         "_instanciacionClase",
         [
-            _variable,
+            _definirVariable,
             " = ",
-            _variable,
+            _usarVariable,
             "(",
             Nodo.Eleccion([[_argumentos], _stop]),
             ")",
@@ -2907,7 +2986,7 @@ def _raise():
         "_raise",
         [
             "raise",
-            Nodo.Eleccion([[" ", Nodo.Eleccion([_llamadaFuncion, _variable])], _stop]),
+            Nodo.Eleccion([[" ", Nodo.Eleccion([_llamadaFuncion, _usarVariable])], _stop]),
             "\n",
         ],
     )
@@ -2946,7 +3025,7 @@ def _llamadaFuncion():
     return Nodo(
         "_llamadaFuncion",
         [
-            _variable,
+            _usarVariable,
             "(",
             Nodo.Eleccion(
                 [
@@ -2965,7 +3044,7 @@ def _invocarMetodo():
         [
             Nodo.Eleccion(
                 [
-                    _variable,
+                    _usarVariable,
                     _llamadaFuncion,
                 ]
             ),
@@ -3003,11 +3082,13 @@ def _slicing():
     )
 
 
+# CAMBIO (Contexto de variables en indexación, await, global, nonlocal,
+# desempaquetado, except y asignación aumentada).
 def _indexacion():
     return Nodo(
         "_indexacion",
         [
-            Nodo.Eleccion([_variable, _llamadaFuncion]),
+            Nodo.Eleccion([_usarVariable, _llamadaFuncion]),
             "[",
             Nodo.Eleccion([_dato, _slicing]),
             "]",
@@ -3019,7 +3100,7 @@ def _asignacionIndice():
     return Nodo(
         "_asignacionIndice",
         [
-            Nodo.Eleccion([_variable, _llamadaFuncion]),
+            Nodo.Eleccion([_usarVariable, _llamadaFuncion]),
             "[",
             Nodo.Eleccion([_dato, _slicing]),
             "] = ",
@@ -3034,13 +3115,13 @@ def _asignacionAwait():
     return Nodo(
         "_asignacionAwait",
         [
-            _variable,
+            _definirVariable,
             " = await ",
             Nodo.Eleccion(
                 [
                     _llamadaFuncion,
                     _invocarMetodo,
-                    _variable,
+                    _usarVariable,
                 ]
             ),
             "\n",
@@ -3054,7 +3135,7 @@ def _listaNombresGlobales():
     return Nodo(
         "_listaNombresGlobales",
         [
-            Nodo.NombreUnico(_variable),
+            Nodo.DefinirVariable(Nodo.NombreUnico(_variable)),
             Nodo.Eleccion([[", ", _listaNombresGlobales], _stop]),
         ],
     )
@@ -3077,37 +3158,42 @@ def _declaracionGlobal():
 def _hacerClausuraNonlocal(nombre_celda: str) -> list:
     return [
         "def ",
-        _variable,
+        _definirVariable,
         "():\n",
-        Nodo.Tab(
-            [
-                f"{nombre_celda} = ",
-                _dato,
-                "\n",
-                "def ",
-                _variable,
-                "(",
-                Nodo.Eleccion(
-                    [
-                        Nodo.AmbitoNombres(
-                            _parametrosCuerpo,
-                            reservados=(nombre_celda,),
-                        ),
-                        _stop,
-                    ]
-                ),
-                "):\n",
-                Nodo.Tab(
-                    [
-                        f"nonlocal {nombre_celda}\n",
-                        Nodo.Eleccion([[_pass], [_codigoFuncion]]),
-                    ]
-                ),
-                "\n",
-                "return ",
-                _variable,
-                "\n",
-            ]
+        Nodo.ContextoVariables(
+            Nodo.Tab(
+                [
+                    f"{nombre_celda} = ",
+                    _dato,
+                    "\n",
+                    "def ",
+                    _definirVariable,
+                    "(",
+                    Nodo.Eleccion(
+                        [
+                            Nodo.AmbitoNombres(
+                                _parametrosCuerpo,
+                                reservados=(nombre_celda,),
+                            ),
+                            _stop,
+                        ]
+                    ),
+                    "):\n",
+                    Nodo.ContextoVariables(
+                        Nodo.Tab(
+                            [
+                                f"nonlocal {nombre_celda}\n",
+                                Nodo.Eleccion([[_pass], [_codigoFuncion]]),
+                            ]
+                        )
+                    ),
+                    "\n",
+                    "return ",
+                    _usarVariable,
+                    "\n",
+                ]
+            ),
+            iniciales=(nombre_celda,),
         ),
         "\n",
     ]
@@ -3135,7 +3221,7 @@ def _listaVariablesSinEstrella():
     return Nodo(
         "_listaVariablesSinEstrella",
         [
-            _variable,
+            _definirVariable,
             Nodo.Eleccion([[", ", _listaVariablesSinEstrella], _stop]),
         ],
     )
@@ -3147,12 +3233,12 @@ def _objetivoDesempaquetado():
         [
             Nodo.Eleccion(
                 [
-                    [_variable, ", ", _listaVariablesSinEstrella],
-                    ["*", _variable, ", ", _listaVariablesSinEstrella],
+                    [_definirVariable, ", ", _listaVariablesSinEstrella],
+                    ["*", _definirVariable, ", ", _listaVariablesSinEstrella],
                     [
                         _listaVariablesSinEstrella,
                         ", *",
-                        _variable,
+                        _definirVariable,
                         Nodo.Eleccion([[", ", _listaVariablesSinEstrella], _stop]),
                     ],
                 ]
@@ -3209,7 +3295,7 @@ def _clausulaExcept():
                     [
                         " ",
                         _palabraIdentificador,
-                        Nodo.Eleccion([[" as ", _variable], _stop]),
+                        Nodo.Eleccion([[" as ", _definirVariable], _stop]),
                     ],
                     _stop,
                 ]
@@ -3244,7 +3330,7 @@ def _asignacionAumentada():
     return Nodo(
         "_asignacionAumentada",
         [
-            Nodo.Eleccion([_variable, _indexacion]),
+            Nodo.Eleccion([_usarVariable, _indexacion]),
             _simboloAsignacionAumentada,
             Nodo.Eleccion([_dato, _operacion]),
             "\n",

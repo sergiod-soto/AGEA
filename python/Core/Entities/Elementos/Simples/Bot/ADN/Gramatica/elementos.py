@@ -1,6 +1,7 @@
 # Core/Entities/Elementos/Simples/Bot/ADN/Gramatica/elementos.py
 
 
+import builtins
 import keyword
 from collections import defaultdict
 from typing import List, Optional
@@ -13,7 +14,7 @@ from Core.Entities.Elementos.Simples.Bot.ADN.empaquetador import (
 
 
 class ADNInvalidoError(ValueError):
-    """Se lanza cuando el ADN apunta a un contexto, página o slot sin variable válida."""
+    """Se lanza cuando el ADN apunta a un contexto, pagina o slot sin variable valida."""
 
 
 """
@@ -22,13 +23,18 @@ class ADNInvalidoError(ValueError):
     # compilacion normal
     with Genoma.desde_fichero("adn.bin", chunk_size=4096) as genoma:
         codigo = nodo_programa.compilar(genoma)
-    # → ADNSobranteError si queda ADN
-    # → ADNAgotadoError si se agota antes de terminar
-    # → fichero cerrado en cualquier caso
+    # -> ADNSobranteError si queda ADN
+    # -> ADNAgotadoError si se agota antes de terminar
+    # -> fichero cerrado en cualquier caso
 
     # consulta de rango sin afectar la compilacion
     adn_trozo = genoma.leer_rango(0, 99)
 """
+
+
+class _MemoriaFile:
+    def close(self) -> None:
+        pass
 
 
 class Genoma:
@@ -42,11 +48,12 @@ class Genoma:
         self,
         packed_dna: PackedDNA,
         estado_epigenetico: Optional[dict] = None,
+        contexto_inicial: Optional["Nodo.PaginaContexto"] = None,
     ):
         self._dna = packed_dna
         self.librerias_usadas = defaultdict(set)
         self.estado_epigenetico = estado_epigenetico
-        self.contexto = Genoma.Contexto(self)
+        self.contexto = Genoma.Contexto(self, contexto_inicial=contexto_inicial)
 
     # --------------------------------------------------
     # constructores alternativos
@@ -56,6 +63,7 @@ class Genoma:
         cls,
         adn: list[int],
         estado_epigenetico: Optional[dict] = None,
+        contexto_inicial: Optional["Nodo.PaginaContexto"] = None,
     ) -> "Genoma":
         """Crea un Genoma desde una lista de enteros en memoria."""
         dna = PackedDNA()
@@ -65,9 +73,13 @@ class Genoma:
         dna._buf_pos = 0
         dna._global_pos = 0
         dna.length = len(adn)
-        dna._file = object()
+        dna._file = _MemoriaFile()
 
-        return cls(dna, estado_epigenetico=estado_epigenetico)
+        return cls(
+            dna,
+            estado_epigenetico=estado_epigenetico,
+            contexto_inicial=contexto_inicial,
+        )
 
     @classmethod
     def desde_fichero(
@@ -75,6 +87,7 @@ class Genoma:
         filepath: str,
         chunk_size: int = 4096,
         estado_epigenetico: Optional[dict] = None,
+        contexto_inicial: Optional["Nodo.PaginaContexto"] = None,
     ) -> "Genoma":
         """
         Abre el fichero y crea el Genoma para lectura por chunks.
@@ -84,7 +97,11 @@ class Genoma:
         """
         dna = PackedDNA()
         dna.open(filepath, chunk_size)
-        return cls(dna, estado_epigenetico=estado_epigenetico)
+        return cls(
+            dna,
+            estado_epigenetico=estado_epigenetico,
+            contexto_inicial=contexto_inicial,
+        )
 
     # --------------------------------------------------
     # context manager — cierra fichero y verifica ADN sobrante
@@ -124,8 +141,8 @@ class Genoma:
         self, costes: Optional[dict[str, float]] = None
     ) -> dict[str, float]:
         """
-        Devuelve `{libreria: coste}` para las librerías penalizadas usadas en
-        este genoma. Las librerías no listadas en la tabla (p. ej. gratuitas de
+        Devuelve `{libreria: coste}` para las librerias penalizadas usadas en
+        este genoma. Las librerias no listadas en la tabla (p. ej. gratuitas de
         `inyeccion.py`) tienen coste 0 y no se incluyen.
         """
         if costes is None:
@@ -155,15 +172,21 @@ class Genoma:
 
     class Contexto:
 
-        def __init__(self, genoma: "Genoma"):
+        def __init__(
+            self,
+            genoma: "Genoma",
+            contexto_inicial: Optional["Nodo.PaginaContexto"] = None,
+        ):
             self._dna = genoma._dna
             self.librerias_usadas = genoma.librerias_usadas
             self.estado_epigenetico = genoma.estado_epigenetico
             self.ite = 0
             self.nivel_tab = 0
             self.pila_nombres: List[set[str]] = []
-            self.pila_variables: List[list[str]] = []
-            self.contexto_actual: Optional[Genoma.PaginaContexto] = None
+            # CAMBIO (Punto 4): clona `contexto_inicial` si se aporta para recompilación aislada.
+            self.contexto_actual: Optional[Nodo.PaginaContexto] = (
+                contexto_inicial.clonar() if contexto_inicial is not None else None
+            )
 
         def next_adn(self) -> int:
             """
@@ -193,28 +216,6 @@ class Genoma:
                     partes.append(f"from {libreria} import {paquetes_str}")
             return "\n".join(partes)
 
-        def registrar_variable(self, nombre: str) -> str:
-            """Registra una variable en el ámbito de variables actual (si existe)."""
-            if self.pila_variables:
-                ambito_actual = self.pila_variables[-1]
-                if nombre not in ambito_actual:
-                    ambito_actual.append(nombre)
-            return nombre
-
-        def variables_disponibles(self) -> list[str]:
-            """
-            Devuelve las variables accesibles desde el ámbito actual hacia los externos,
-            sin duplicados y preservando orden determinista (más locales primero).
-            """
-            vistas = set()
-            disponibles = []
-            for ambito in reversed(self.pila_variables):
-                for nombre in ambito:
-                    if nombre not in vistas:
-                        vistas.add(nombre)
-                        disponibles.append(nombre)
-            return disponibles
-
 
 class Nodo:
     """
@@ -232,10 +233,6 @@ class Nodo:
             if isinstance(item, str):
                 return item
 
-            # CAMBIO (Árbol de nodos - aplanado de listas): al elegir una `list`
-            # dentro de Eleccion se aplanan sus hijos directamente en `padre.hijos`
-            # (igual que en `Nodo.compilar`), evitando nodos sintéticos `_eleccion_lista`
-            # que no corresponden a ninguna regla de la gramática.
             if isinstance(item, list):
                 nodo_lista = Nodo("_eleccion_lista", item)
                 resultado = nodo_lista.compilar(genoma)
@@ -410,13 +407,16 @@ class Nodo:
             usados.add(candidato)
             return candidato
 
+    _NOMBRES_PROTEGIDOS_DEF = frozenset(dir(builtins)) | {"epi", "Epigenoma"}
+
     class IdentificadorSeguro:
 
-        def __init__(self, items):
+        def __init__(self, items, proteger_builtins: bool = False):
             if isinstance(items, list):
                 self.items = items
             else:
                 self.items = [items]
+            self.proteger_builtins = proteger_builtins
 
         def compilar(self, genoma: Genoma, padre: "Nodo" = None):
             partes = []
@@ -446,12 +446,14 @@ class Nodo:
             nombre = "".join(partes)
             if keyword.iskeyword(nombre):
                 return f"{nombre}_"
+            if self.proteger_builtins and nombre in Nodo._NOMBRES_PROTEGIDOS_DEF:
+                return f"{nombre}_"
             return nombre
 
     class PaginaContexto:
         """
-        Contexto paginado de hasta 32 páginas x 32 variables (1024 ranuras),
-        enlazado opcionalmente a un contexto padre para búsqueda jerárquica.
+        Contexto paginado de hasta 32 paginas x 32 variables (1024 ranuras),
+        enlazado opcionalmente a un contexto padre para busqueda jerarquica.
         """
 
         NUM_PAGINAS = 32
@@ -459,10 +461,10 @@ class Nodo:
 
         def __init__(self, padre: "Nodo.PaginaContexto" = None, iniciales=()):
             self.padre = padre
-            # Cada página es una lista de hasta 32 nombres de variables
+            # Cada pagina es una lista de hasta 32 nombres de variables
             self.paginas: list[list[str]] = [[] for _ in range(self.NUM_PAGINAS)]
             self._cursor_pagina: int = 0
-            # Índice rápido para ubicar una variable si ya existe en este contexto
+            # indice rapido para ubicar una variable si ya existe en este contexto
             self._ubicaciones: dict[str, tuple[int, int]] = {}
 
             for nombre in dict.fromkeys(iniciales):
@@ -470,7 +472,7 @@ class Nodo:
 
         def registrar(self, nombre: str) -> tuple[int, int]:
             """
-            Registra `nombre` en este contexto si no está ya presente.
+            Registra `nombre` en este contexto si no esta ya presente.
             Devuelve `(pagina, slot)`. Lanza `ADNInvalidoError` si se superan las 1024 ranuras.
             """
             if nombre in self._ubicaciones:
@@ -490,36 +492,41 @@ class Nodo:
                     return (p, slot)
 
             raise ADNInvalidoError(
-                f"Contexto lleno: se superó el límite de {self.NUM_PAGINAS * self.TAM_PAGINA} variables."
+                f"Contexto lleno: se supero el limite de {self.NUM_PAGINAS * self.TAM_PAGINA} variables."
             )
 
         def tiene_variables_locales(self) -> bool:
             return len(self._ubicaciones) > 0
 
+        # CAMBIO (Punto 4): instantánea inmutable de la cadena de contextos para
+        # recompilación parcial de subárboles fuera de `_programa`.
+        def clonar(self) -> "Nodo.PaginaContexto":
+            padre_clon = self.padre.clonar() if self.padre is not None else None
+            copia = Nodo.PaginaContexto(padre=padre_clon)
+            copia.paginas = [list(p) for p in self.paginas]
+            copia._cursor_pagina = self._cursor_pagina
+            copia._ubicaciones = dict(self._ubicaciones)
+            return copia
+
         def resolver_con_adn(self, genoma: "Genoma") -> str:
             """
-            Busca una variable empezando por este contexto y subiendo por `self.padre`.
-            En el primer contexto que tenga variables registradas, consume 2 genes de 5 bits:
-            `(pagina, slot)`. Si la página o el slot no existen, lanza `ADNInvalidoError`.
+            Busca una variable empezando por este contexto y subiendo recursivamente
+            por `self.padre` hasta encontrar una variable en `(pagina, slot)` o
+            quedarse sin contexto padre. Consume 2 genes de 5 bits: `(pagina, slot)`.
             """
+            pagina_idx = genoma.contexto.next_adn() % self.NUM_PAGINAS
+            slot_idx = genoma.contexto.next_adn() % self.TAM_PAGINA
+
             actual: Optional[Nodo.PaginaContexto] = self
             while actual is not None:
-                if actual.tiene_variables_locales():
-                    pagina_idx = genoma.contexto.next_adn() % self.NUM_PAGINAS
-                    slot_idx = genoma.contexto.next_adn() % self.TAM_PAGINA
-
-                    pagina = actual.paginas[pagina_idx]
-                    if slot_idx >= len(pagina):
-                        raise ADNInvalidoError(
-                            f"ADN no válido: slot {slot_idx} vacío en página {pagina_idx} "
-                            f"(variables en página: {len(pagina)})."
-                        )
+                pagina = actual.paginas[pagina_idx]
+                if slot_idx < len(pagina):
                     return pagina[slot_idx]
-
                 actual = actual.padre
 
             raise ADNInvalidoError(
-                "ADN no válido: no hay variables definidas en el contexto actual ni en sus padres."
+                f"ADN no valido: no hay variable en pagina {pagina_idx}, slot {slot_idx} "
+                f"en el contexto actual ni en sus padres."
             )
 
     class ContextoVariables:
@@ -607,6 +614,8 @@ class Nodo:
 
         def compilar(self, genoma: Genoma, padre: "Nodo" = None) -> str:
             nombre = self._compilar_item(genoma, padre)
+            if nombre in Nodo._NOMBRES_PROTEGIDOS_DEF:
+                nombre = f"{nombre}_"
             ctx = genoma.contexto.contexto_actual
             if ctx is None:
                 raise ADNInvalidoError(
@@ -618,7 +627,7 @@ class Nodo:
     class UsarVariable:
         """
         Resuelve una variable usando el `PaginaContexto` activo y subiendo a sus padres.
-        Si no hay variables o la posición `(pagina, slot)` no es válida, lanza `ADNInvalidoError`.
+        Si no hay variables o la posicion `(pagina, slot)` no es valida, lanza `ADNInvalidoError`.
         """
 
         def compilar(self, genoma: Genoma, padre: "Nodo" = None) -> str:
@@ -635,9 +644,14 @@ class Nodo:
         self.hijos: List["Nodo"] = []
         self.adn_offset_min = -1
         self.adn_offset_max = -1
+        # CAMBIO (Punto 4): almacena una instantánea del `PaginaContexto` activo
+        # al entrar en `compilar()` para permitir recompilación parcial de subárboles.
+        self.contexto_entrada: Optional[Nodo.PaginaContexto] = None
 
     def compilar(self, genoma: Genoma) -> str:
         self.adn_offset_min = genoma.contexto.ite
+        ctx_act = genoma.contexto.contexto_actual
+        self.contexto_entrada = ctx_act.clonar() if ctx_act is not None else None
 
         partes = []
 
@@ -697,9 +711,6 @@ class Nodo:
                 f"Elemento no reconocido en compilar [{self.nombre}]: {type(elemento)}"
             )
 
-        # CAMBIO (Árbol de nodos - nodos sin consumo de ADN): si un nodo no consumió
-        # ninguna entrada de ADN (`ite == adn_offset_min`), sus offsets quedan en
-        # (-1, -1) en lugar de (k, k-1), evitando rangos invertidos min > max.
         if genoma.contexto.ite == self.adn_offset_min:
             self.adn_offset_min = -1
             self.adn_offset_max = -1
@@ -718,7 +729,7 @@ class Nodo:
         return self.adn_offset_min, self.adn_offset_max
 
     def consume_adn(self) -> bool:
-        """Indica si este nodo consumió al menos una entrada de ADN."""
+        """Indica si este nodo consumio al menos una entrada de ADN."""
         return self.adn_offset_min >= 0 and self.adn_offset_max >= self.adn_offset_min
 
     def imprimir_arbol(self, nivel: int = 0):
