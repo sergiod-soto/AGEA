@@ -22,6 +22,7 @@ import json
 import keyword
 import re
 import sys
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -185,9 +186,22 @@ class _IndiceGramatica:
             def _rec(item):
                 if isinstance(item, Nodo.Eleccion):
                     encontradas.append(item)
-                elif isinstance(item, (Nodo, Nodo.Tab, Nodo.AmbitoNombres, Nodo.IdentificadorSeguro)):
+                # CAMBIO (ContextoVariables / DefinirVariable): incluir las nuevas primitivas
+                # para que `_IndiceGramatica` encuentre `Eleccion` dentro de ellas.
+                elif isinstance(
+                    item,
+                    (
+                        Nodo,
+                        Nodo.Tab,
+                        Nodo.AmbitoNombres,
+                        Nodo.IdentificadorSeguro,
+                        Nodo.ContextoVariables,
+                    ),
+                ):
                     for sub in item.items:
                         _rec(sub)
+                elif isinstance(item, (Nodo.NombreUnico, Nodo.DefinirVariable)):
+                    _rec(item.item)
                 elif isinstance(item, list):
                     for sub in item:
                         _rec(sub)
@@ -235,6 +249,8 @@ class CodificadorADN:
         self.renombrados: dict[str, str] = {}
         self._nombres_ocupados: set[str] = set()
         self._contador_tmp: int = 0
+        # CAMBIO (ContextoVariables): simula la pila de `PaginaContexto` durante la emisión.
+        self._ctx_actual: Optional[Nodo.PaginaContexto] = None
 
     def _emit(self, valor: int) -> None:
         if not (0 <= valor < 32):
@@ -357,6 +373,61 @@ class CodificadorADN:
 
     def _emit_palabra_identificador(self, nombre: str) -> None:
         self._emit_variable(nombre)
+
+    # CAMBIO (ContextoVariables / PaginaContexto): helpers para abrir contextos,
+    # registrar variables definidas y emitir `(pagina, slot)` en `UsarVariable`.
+    @contextmanager
+    def _en_contexto(self, iniciales: tuple[str, ...] = ()):
+        anterior = self._ctx_actual
+        self._ctx_actual = Nodo.PaginaContexto(padre=anterior, iniciales=iniciales)
+        try:
+            yield self._ctx_actual
+        finally:
+            self._ctx_actual = anterior
+
+    def _nombre_definido_real(self, nombre: str, normalizar: bool = True) -> str:
+        nom = self._normalizar_identificador(nombre) if normalizar else nombre
+        if not _RE_IDENT_VALIDO.match(nom):
+            nom = self._normalizar_identificador(nom)
+        if nom in Nodo._NOMBRES_PROTEGIDOS_DEF:
+            nom = f"{nom}_"
+        return nom
+
+    def _definir_variable(self, nombre: str, normalizar: bool = True) -> str:
+        nom = self._nombre_definido_real(nombre, normalizar=normalizar)
+        self._emit_variable(nom, normalizar=False)
+        if self._ctx_actual is not None:
+            self._ctx_actual.registrar(nom)
+        return nom
+
+    def _buscar_par_variable(self, nombre: str) -> Optional[tuple[int, int]]:
+        nom = self._nombre_definido_real(nombre, normalizar=True)
+        # También buscar el nombre sin sufijo `_` por si fue registrado con `iniciales`
+        candidatos_nom = (nom, nombre)
+        actual = self._ctx_actual
+        ancestros: list[Nodo.PaginaContexto] = []
+        while actual is not None:
+            for cand in candidatos_nom:
+                if cand in actual._ubicaciones:
+                    p_idx, s_idx = actual._ubicaciones[cand]
+                    # Verificar que ningún contexto más cercano sombree esa ranura `(p_idx, s_idx)`
+                    sombreado = any(
+                        s_idx < len(desc.paginas[p_idx]) for desc in ancestros
+                    )
+                    if not sombreado:
+                        return (p_idx, s_idx)
+            ancestros.append(actual)
+            actual = actual.padre
+        return None
+
+    def _usar_variable(self, nombre: str) -> None:
+        par = self._buscar_par_variable(nombre)
+        if par is None:
+            raise ConversionError(
+                f"Variable {nombre!r} no disponible (o sombreada) en el PaginaContexto actual"
+            )
+        self._emit(par[0])
+        self._emit(par[1])
 
     # -------------------------------------------------------------------------
     # NÚMEROS Y STRINGS
@@ -517,8 +588,10 @@ class CodificadorADN:
             )
             sentencias.append(ast.Expr(value=ast.Constant("fin")))
 
-        self._emit_funciones(funciones)
-        self._emit_bloque_sentencias(sentencias, contexto="codigo")
+        # CAMBIO (ContextoVariables): abre el contexto raíz `_programa` con `iniciales=("epi",)`.
+        with self._en_contexto(iniciales=("epi",)):
+            self._emit_funciones(funciones)
+            self._emit_bloque_sentencias(sentencias, contexto="codigo")
         return list(self.adn)
 
     def _emit_funciones(self, funcs: list[ast.stmt]) -> None:
@@ -576,7 +649,7 @@ class CodificadorADN:
             return
         self._emit(0)  # _declaracionGlobal
         for i, nombre in enumerate(globales):
-            self._emit_variable(nombre)
+            self._definir_variable(nombre)
             self._emit(0 if i < len(globales) - 1 else 1)
 
     def _tiene_return_anidado(self, stmts: list[ast.stmt]) -> bool:
@@ -726,6 +799,48 @@ class CodificadorADN:
         ]
         return nuevo_cuerpo
 
+    # CAMBIO (ContextoVariables en funciones): registra `fn.name` en el padre
+    # y abre el `PaginaContexto` de la función. Si una función lee globales aún
+    # no definidos en `_funciones` (p. ej. definidos luego en `_codigo` de `seed.py`),
+    # los declara en `global` para que existan en el `PaginaContexto` de la función.
+    def _nombres_libres_sin_definir(
+        self, stmts: list[ast.stmt], globales_ya: list[str], args: ast.arguments
+    ) -> list[str]:
+        locales = {self._nombre_definido_real(g) for g in globales_ya}
+        for a in list(args.posonlyargs) + list(args.args) + list(args.kwonlyargs):
+            locales.add(self._nombre_definido_real(a.arg))
+        if args.vararg:
+            locales.add(self._nombre_definido_real(args.vararg.arg))
+        if args.kwarg:
+            locales.add(self._nombre_definido_real(args.kwarg.arg))
+
+        # Recolectar asignaciones/targets locales antes de buscar lecturas libres
+        for st in stmts:
+            for sub in ast.walk(st):
+                if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Store):
+                    locales.add(self._nombre_definido_real(sub.id))
+                elif isinstance(sub, ast.ExceptHandler) and sub.name:
+                    locales.add(self._nombre_definido_real(sub.name))
+
+        # CAMBIO (Contextos de variables): en funciones top-level, cualquier nombre libre
+        # externo (no local ni builtin) se declara en `global` si no existe o puede quedar
+        # sombreado por parámetros/variables locales en el `PaginaContexto` hijo.
+        es_toplevel = self._ctx_actual is not None and self._ctx_actual.padre is None
+        faltantes: list[str] = []
+        vistos: set[str] = set()
+        for st in stmts:
+            for sub in ast.walk(st):
+                if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Load):
+                    if sub.id in _BUILTIN_TIPOS or sub.id in _BUILTINS_CON_ARGS or sub.id in ("epi", "True", "False", "None"):
+                        continue
+                    nom = self._nombre_definido_real(sub.id)
+                    if nom in locales or nom in vistos:
+                        continue
+                    if es_toplevel or self._buscar_par_variable(sub.id) is None:
+                        vistos.add(nom)
+                        faltantes.append(sub.id)
+        return faltantes
+
     def _emit_declaracion_funcion(self, fn: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         globales, resto = self._extraer_globales_iniciales(fn.body)
         es_async = isinstance(fn, ast.AsyncFunctionDef)
@@ -740,26 +855,32 @@ class CodificadorADN:
         else:
             self._elegir(bg._declaracionFuncion, bg._declaracionFuncionNormal)
 
-        self._emit_variable(fn.name)
-        self._emit_parametros_cuerpo(fn.args)
-        self._emit_declaracion_global_opcional(globales)
+        self._definir_variable(fn.name)
+        faltantes = self._nombres_libres_sin_definir(resto, globales, fn.args)
+        for f_nom in faltantes:
+            if f_nom not in globales:
+                globales.append(f_nom)
 
-        if es_gen:
-            self._emit_bloque_sentencias(resto or [ast.Pass()], contexto="generador")
-        elif es_async:
-            if len(resto) == 1 and isinstance(resto[0], ast.Pass):
-                self._emit(0)  # [_pass]
-                self._emit(0)  # "pass"
+        with self._en_contexto():
+            self._emit_parametros_cuerpo(fn.args)
+            self._emit_declaracion_global_opcional(globales)
+
+            if es_gen:
+                self._emit_bloque_sentencias(resto or [ast.Pass()], contexto="generador")
+            elif es_async:
+                if len(resto) == 1 and isinstance(resto[0], ast.Pass):
+                    self._emit(0)  # [_pass]
+                    self._emit(0)  # "pass"
+                else:
+                    self._emit(1)  # [_codigoFuncionAsincrona]
+                    self._emit_bloque_sentencias(resto or [ast.Pass()], contexto="async")
             else:
-                self._emit(1)  # [_codigoFuncionAsincrona]
-                self._emit_bloque_sentencias(resto or [ast.Pass()], contexto="async")
-        else:
-            if len(resto) == 1 and isinstance(resto[0], ast.Pass):
-                self._emit(0)  # [_pass]
-                self._emit(0)  # "pass"
-            else:
-                self._emit(1)  # [_codigoFuncion]
-                self._emit_bloque_sentencias(resto or [ast.Pass()], contexto="funcion")
+                if len(resto) == 1 and isinstance(resto[0], ast.Pass):
+                    self._emit(0)  # [_pass]
+                    self._emit(0)  # "pass"
+                else:
+                    self._emit(1)  # [_codigoFuncion]
+                    self._emit_bloque_sentencias(resto or [ast.Pass()], contexto="funcion")
 
     def _emit_parametros_cuerpo(
         self, args: ast.arguments, omitir_primero: bool = False
@@ -801,22 +922,22 @@ class CodificadorADN:
         tipo = self._extraer_builtin_tipo(arg.annotation)
         if tipo is not None:
             self._emit(1)  # _parametroAnotado
-            self._emit_variable(arg.arg)
+            self._definir_variable(arg.arg)
             self._elegir_prefijo(bg._builtinTipos, tipo)
         else:
             self._emit(0)  # _parametroNormal
-            self._emit_variable(arg.arg)
+            self._definir_variable(arg.arg)
 
     def _emit_parametro_con_default(self, arg: ast.arg, default: ast.expr) -> None:
         tipo = self._extraer_builtin_tipo(arg.annotation)
         if tipo is not None:
             self._emit(1)  # _parametroAnotadoDefault
-            self._emit_variable(arg.arg)
+            self._definir_variable(arg.arg)
             self._elegir_prefijo(bg._builtinTipos, tipo)
             self._emit_dato(default)
         else:
             self._emit(0)  # _parametroDefault
-            self._emit_variable(arg.arg)
+            self._definir_variable(arg.arg)
             self._emit_dato(default)
 
     def _extraer_builtin_tipo(self, ann: Optional[ast.expr]) -> Optional[str]:
@@ -867,22 +988,22 @@ class CodificadorADN:
     ) -> None:
         if vararg is not None:
             self._emit(0)  # [_parametroArgs, ([", ", _parametroKwargs] | _stop)]
-            self._emit_variable(vararg.arg)
+            self._definir_variable(vararg.arg)
             if kwarg is not None:
                 self._emit(0)
-                self._emit_variable(kwarg.arg)
+                self._definir_variable(kwarg.arg)
             else:
                 self._emit(1)
         elif kwarg is not None:
             self._emit(1)  # _parametroKwargs
-            self._emit_variable(kwarg.arg)
+            self._definir_variable(kwarg.arg)
         else:
             raise ConversionError("_parametrosDesdeArgs requiere *args o **kwargs")
 
     # --- Clases ---
 
     def _emit_declaracion_clase(self, cls: ast.ClassDef) -> None:
-        self._emit_variable(cls.name)
+        self._definir_variable(cls.name)
         bases = [b.id for b in cls.bases if isinstance(b, ast.Name)]
         if bases:
             self._emit(0)  # ["(", _herencia, ")"]
@@ -904,60 +1025,62 @@ class CodificadorADN:
             elif isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 metodos.append(st)
 
-        # _atributosClase
-        for nombre, val in atributos:
-            self._emit(0)  # continuar
-            self._emit_variable(nombre)
-            self._emit_dato(val)
-        self._emit(1)  # _stop
+        with self._en_contexto():
+            # _atributosClase
+            for nombre, val in atributos:
+                self._emit(0)  # continuar
+                self._definir_variable(nombre)
+                self._emit_dato(val)
+            self._emit(1)  # _stop
 
-        # _constructorClase
-        if init_fn is not None:
-            globales, resto = self._extraer_globales_iniciales(init_fn.body)
-            resto = self._reescribir_returns_a_salida_unica(resto)
-            pos_extra = list(init_fn.args.args)[1:]
-            tiene_params = bool(
-                pos_extra or init_fn.args.vararg or init_fn.args.kwarg or init_fn.args.kwonlyargs
-            )
-            if tiene_params:
-                self._emit(0)  # [", ", _parametrosCuerpo]
-                self._emit_parametros_cuerpo(init_fn.args, omitir_primero=True)
-            else:
-                self._emit(1)  # _stop
-            self._emit_declaracion_global_opcional(globales)
-            if len(resto) == 1 and isinstance(resto[0], ast.Pass):
-                self._emit(0)  # _pass
-                self._emit(0)
-            else:
-                self._emit(1)  # _codigoFuncion
-                self._emit_bloque_sentencias(resto or [ast.Pass()], contexto="funcion")
-        else:
-            self._emit(1)  # sin parámetros extra
-            self._emit(1)  # sin global
-            self._emit(0)  # _pass
-            self._emit(0)  # "pass"
+            # _constructorClase
+            with self._en_contexto(iniciales=("self",)):
+                if init_fn is not None:
+                    globales, resto = self._extraer_globales_iniciales(init_fn.body)
+                    resto = self._reescribir_returns_a_salida_unica(resto)
+                    pos_extra = list(init_fn.args.args)[1:]
+                    tiene_params = bool(
+                        pos_extra or init_fn.args.vararg or init_fn.args.kwarg or init_fn.args.kwonlyargs
+                    )
+                    if tiene_params:
+                        self._emit(0)  # [", ", _parametrosCuerpo]
+                        self._emit_parametros_cuerpo(init_fn.args, omitir_primero=True)
+                    else:
+                        self._emit(1)  # _stop
+                    self._emit_declaracion_global_opcional(globales)
+                    if len(resto) == 1 and isinstance(resto[0], ast.Pass):
+                        self._emit(0)  # _pass
+                        self._emit(0)
+                    else:
+                        self._emit(1)  # _codigoFuncion
+                        self._emit_bloque_sentencias(resto or [ast.Pass()], contexto="funcion")
+                else:
+                    self._emit(1)  # sin parámetros extra
+                    self._emit(1)  # sin global
+                    self._emit(0)  # _pass
+                    self._emit(0)  # "pass"
 
-        # _funcionesClase (exige al menos 1 método)
-        if not metodos:
-            metodos.append(
-                ast.FunctionDef(
-                    name="__repr__",
-                    args=ast.arguments(
-                        posonlyargs=[],
-                        args=[ast.arg(arg="self")],
-                        vararg=None,
-                        kwonlyargs=[],
-                        kw_defaults=[],
-                        kwarg=None,
-                        defaults=[],
-                    ),
-                    body=[ast.Pass()],
-                    decorator_list=[],
+            # _funcionesClase (exige al menos 1 método)
+            if not metodos:
+                metodos.append(
+                    ast.FunctionDef(
+                        name="__repr__",
+                        args=ast.arguments(
+                            posonlyargs=[],
+                            args=[ast.arg(arg="self")],
+                            vararg=None,
+                            kwonlyargs=[],
+                            kw_defaults=[],
+                            kwarg=None,
+                            defaults=[],
+                        ),
+                        body=[ast.Pass()],
+                        decorator_list=[],
+                    )
                 )
-            )
-        for i, m in enumerate(metodos):
-            self._emit_funcion_clase(m)
-            self._emit(0 if i < len(metodos) - 1 else 1)
+            for i, m in enumerate(metodos):
+                self._emit_funcion_clase(m)
+                self._emit(0 if i < len(metodos) - 1 else 1)
 
     def _emit_funcion_clase(self, m: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         if isinstance(m, ast.FunctionDef) and (
@@ -978,62 +1101,66 @@ class CodificadorADN:
         if isinstance(m, ast.AsyncFunctionDef):
             self._emit(1)  # _declaracionMetodoAsincrono
             self._emit_variable(m.name)
-            pos_extra = list(m.args.args)[1:]
-            if pos_extra or m.args.vararg or m.args.kwarg:
-                self._emit(0)
-                self._emit_parametros_cuerpo(m.args, omitir_primero=True)
-            else:
-                self._emit(1)
-            self._emit_declaracion_global_opcional(globales)
-            if len(resto) == 1 and isinstance(resto[0], ast.Pass):
-                self._emit(0)
-                self._emit(0)
-            else:
-                self._emit(1)
-                self._emit_bloque_sentencias(resto or [ast.Pass()], contexto="async")
+            with self._en_contexto(iniciales=("self",)):
+                pos_extra = list(m.args.args)[1:]
+                if pos_extra or m.args.vararg or m.args.kwarg:
+                    self._emit(0)
+                    self._emit_parametros_cuerpo(m.args, omitir_primero=True)
+                else:
+                    self._emit(1)
+                self._emit_declaracion_global_opcional(globales)
+                if len(resto) == 1 and isinstance(resto[0], ast.Pass):
+                    self._emit(0)
+                    self._emit(0)
+                else:
+                    self._emit(1)
+                    self._emit_bloque_sentencias(resto or [ast.Pass()], contexto="async")
         elif "staticmethod" in decs:
             self._emit(2)  # _declaracionMetodoEstatico
             self._emit_variable(m.name)
-            self._emit_parametros_cuerpo(m.args)
-            self._emit_declaracion_global_opcional(globales)
-            if len(resto) == 1 and isinstance(resto[0], ast.Pass):
-                self._emit(0)
-                self._emit(0)
-            else:
-                self._emit(1)
-                self._emit_bloque_sentencias(resto or [ast.Pass()], contexto="funcion")
+            with self._en_contexto():
+                self._emit_parametros_cuerpo(m.args)
+                self._emit_declaracion_global_opcional(globales)
+                if len(resto) == 1 and isinstance(resto[0], ast.Pass):
+                    self._emit(0)
+                    self._emit(0)
+                else:
+                    self._emit(1)
+                    self._emit_bloque_sentencias(resto or [ast.Pass()], contexto="funcion")
         elif "classmethod" in decs:
             self._emit(3)  # _declaracionMetodoClase
             self._emit_variable(m.name)
-            pos_extra = list(m.args.args)[1:]
-            if pos_extra or m.args.vararg or m.args.kwarg:
-                self._emit(0)
-                self._emit_parametros_cuerpo(m.args, omitir_primero=True)
-            else:
-                self._emit(1)
-            self._emit_declaracion_global_opcional(globales)
-            if len(resto) == 1 and isinstance(resto[0], ast.Pass):
-                self._emit(0)
-                self._emit(0)
-            else:
-                self._emit(1)
-                self._emit_bloque_sentencias(resto or [ast.Pass()], contexto="funcion")
+            with self._en_contexto(iniciales=("cls",)):
+                pos_extra = list(m.args.args)[1:]
+                if pos_extra or m.args.vararg or m.args.kwarg:
+                    self._emit(0)
+                    self._emit_parametros_cuerpo(m.args, omitir_primero=True)
+                else:
+                    self._emit(1)
+                self._emit_declaracion_global_opcional(globales)
+                if len(resto) == 1 and isinstance(resto[0], ast.Pass):
+                    self._emit(0)
+                    self._emit(0)
+                else:
+                    self._emit(1)
+                    self._emit_bloque_sentencias(resto or [ast.Pass()], contexto="funcion")
         else:
             self._emit(0)  # _declaracionMetodoNormal
             self._emit_variable(m.name)
-            pos_extra = list(m.args.args)[1:]
-            if pos_extra or m.args.vararg or m.args.kwarg:
-                self._emit(0)
-                self._emit_parametros_cuerpo(m.args, omitir_primero=True)
-            else:
-                self._emit(1)
-            self._emit_declaracion_global_opcional(globales)
-            if len(resto) == 1 and isinstance(resto[0], ast.Pass):
-                self._emit(0)
-                self._emit(0)
-            else:
-                self._emit(1)
-                self._emit_bloque_sentencias(resto or [ast.Pass()], contexto="funcion")
+            with self._en_contexto(iniciales=("self",)):
+                pos_extra = list(m.args.args)[1:]
+                if pos_extra or m.args.vararg or m.args.kwarg:
+                    self._emit(0)
+                    self._emit_parametros_cuerpo(m.args, omitir_primero=True)
+                else:
+                    self._emit(1)
+                self._emit_declaracion_global_opcional(globales)
+                if len(resto) == 1 and isinstance(resto[0], ast.Pass):
+                    self._emit(0)
+                    self._emit(0)
+                else:
+                    self._emit(1)
+                    self._emit_bloque_sentencias(resto or [ast.Pass()], contexto="funcion")
 
         self._emit(1)  # _stop en la recursión interna de _declaracionMetodo
 
@@ -1278,7 +1405,7 @@ class CodificadorADN:
                     self._elegir(bg._clase, bg._usarClase)
                     self._elegir(bg._usarClase, bg._atributoClase)
                     self._emit(1)  # _escribirAtributoClase
-                    self._emit_variable(tgt.value.id)
+                    self._usar_variable(tgt.value.id)
                     self._emit_variable(tgt.attr)
                     self._emit_dato(st.value)
                     return
@@ -1297,7 +1424,7 @@ class CodificadorADN:
             self._elegir(nodo_bloque, bg._asignacion)
             if isinstance(tgt, ast.Name):
                 self._emit(0)  # asignación simple
-                self._emit_variable(tgt.id)
+                self._definir_variable(tgt.id)
                 self._emit_dato_u_operacion(st.value)
             elif isinstance(tgt, ast.Subscript):
                 self._emit(1)  # _asignacionIndice
@@ -1316,9 +1443,11 @@ class CodificadorADN:
         if isinstance(st, ast.AugAssign):
             self._elegir(nodo_bloque, bg._asignacion)
             self._elegir(bg._asignacion, bg._asignacionAumentada)
+            # CAMBIO (Contextos de variables): en `_asignacionAumentada`, el target
+            # simple es `_usarVariable` (variable ya existente en el ámbito).
             if isinstance(st.target, ast.Name):
-                self._emit(0)  # _variable
-                self._emit_variable(st.target.id)
+                self._emit(0)  # _usarVariable
+                self._usar_variable(st.target.id)
             else:
                 self._emit(1)  # _indexacion
                 self._emit_base_indice(st.target.value)
@@ -1392,8 +1521,8 @@ class CodificadorADN:
                 self._emit_llamada_funcion(st.exc)
             elif isinstance(st.exc, ast.Name):
                 self._emit(0)
-                self._emit(1)  # _variable
-                self._emit_variable(st.exc.id)
+                self._emit(1)  # _usarVariable
+                self._usar_variable(st.exc.id)
             else:
                 raise ConversionError(f"raise no soportado: {ast.dump(st.exc)}")
             return
@@ -1404,10 +1533,10 @@ class CodificadorADN:
             if isinstance(st, ast.AsyncFor):
                 self._elegir(bg._controlAsincrono, bg._bucleAsincrono)
                 self._elegir(bg._bucleAsincrono, bg._forAsincrono)
-                self._emit_variable(st.target.id if isinstance(st.target, ast.Name) else self._nuevo_tmp("af"))
+                self._definir_variable(st.target.id if isinstance(st.target, ast.Name) else self._nuevo_tmp("af"))
                 if isinstance(st.iter, ast.Name):
                     self._emit(0)
-                    self._emit_variable(st.iter.id)
+                    self._usar_variable(st.iter.id)
                 elif isinstance(st.iter, ast.Call):
                     self._emit(1)
                     self._emit_llamada_funcion(st.iter)
@@ -1421,7 +1550,7 @@ class CodificadorADN:
                     raise ConversionError("async with requiere llamada a función")
                 self._emit_llamada_funcion(item.context_expr)
                 var = item.optional_vars.id if isinstance(item.optional_vars, ast.Name) else self._nuevo_tmp("aw")
-                self._emit_variable(var)
+                self._definir_variable(var)
                 self._emit_bloque_sentencias(st.body, contexto="async")
             return
 
@@ -1489,8 +1618,8 @@ class CodificadorADN:
             self._emit(0)  # _llamadaFuncion
             self._emit_llamada_funcion(expr)
         elif isinstance(expr, ast.Name):
-            self._emit(2)  # _variable
-            self._emit_variable(expr.id)
+            self._emit(2)  # _usarVariable
+            self._usar_variable(expr.id)
         else:
             raise ConversionError(f"Objetivo de await no soportado: {ast.dump(expr)}")
 
@@ -1500,7 +1629,7 @@ class CodificadorADN:
             self._emit_llamada_funcion(expr)
         elif isinstance(expr, ast.Name):
             self._emit(1)
-            self._emit_variable(expr.id)
+            self._usar_variable(expr.id)
         else:
             raise ConversionError(f"Objetivo de await suelto no soportado: {ast.dump(expr)}")
 
@@ -1571,7 +1700,7 @@ class CodificadorADN:
             and isinstance(st.target, ast.Name)
         ):
             self._elegir(bg._for, bg._forNumerico)
-            self._emit_variable(st.target.id)
+            self._definir_variable(st.target.id)
             nargs = len(st.iter.args)
             self._emit(nargs - 1)  # 0=1 arg, 1=2 args, 2=3 args
             for arg in st.iter.args:
@@ -1579,8 +1708,8 @@ class CodificadorADN:
                     self._emit(0)  # _integer
                     self._emit_integer_no_negativo(arg.value)
                 elif isinstance(arg, ast.Name):
-                    self._emit(1)  # _variable
-                    self._emit_variable(arg.id)
+                    self._emit(1)  # _usarVariable
+                    self._usar_variable(arg.id)
                 elif isinstance(arg, ast.Call):
                     self._emit(2)  # _llamadaFuncion
                     self._emit_llamada_funcion(arg)
@@ -1597,9 +1726,9 @@ class CodificadorADN:
             and isinstance(st.target, ast.Tuple)
         ):
             self._elegir(bg._for, bg._forIndice)
-            self._emit_variable(st.target.elts[0].id)
-            self._emit_variable(st.target.elts[1].id)
-            self._emit_variable(st.iter.args[0].id)
+            self._definir_variable(st.target.elts[0].id)
+            self._definir_variable(st.target.elts[1].id)
+            self._usar_variable(st.iter.args[0].id)
             start = 0
             for kw in st.iter.keywords:
                 if kw.arg == "start" and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, int):
@@ -1619,24 +1748,24 @@ class CodificadorADN:
             attr = st.iter.func.attr
             if attr == "keys":
                 self._elegir(bg._forDict, bg._forDictKeys)
-                self._emit_variable(st.target.id)
-                self._emit_variable(st.iter.func.value.id)
+                self._definir_variable(st.target.id)
+                self._usar_variable(st.iter.func.value.id)
             elif attr == "values":
                 self._elegir(bg._forDict, bg._forDictValues)
-                self._emit_variable(st.target.id)
-                self._emit_variable(st.iter.func.value.id)
+                self._definir_variable(st.target.id)
+                self._usar_variable(st.iter.func.value.id)
             else:
                 self._elegir(bg._forDict, bg._forDictItems)
-                self._emit_variable(st.target.elts[0].id)
-                self._emit_variable(st.target.elts[1].id)
-                self._emit_variable(st.iter.func.value.id)
+                self._definir_variable(st.target.elts[0].id)
+                self._definir_variable(st.target.elts[1].id)
+                self._usar_variable(st.iter.func.value.id)
             self._emit_bloque_sentencias(st.body, contexto="bucle")
             return
 
         # 4. for x in xs
         self._elegir(bg._for, bg._forLista)
-        self._emit_variable(st.target.id)
-        self._emit_variable(st.iter.id)
+        self._definir_variable(st.target.id)
+        self._usar_variable(st.iter.id)
         self._emit_bloque_sentencias(st.body, contexto="bucle")
 
     def _emit_while(self, st: ast.While) -> None:
@@ -1656,7 +1785,7 @@ class CodificadorADN:
             self._emit_palabra_identificador(handler.type.id)
             if handler.name:
                 self._emit(0)  # as var
-                self._emit_variable(handler.name)
+                self._definir_variable(handler.name)
             else:
                 self._emit(1)
         else:
@@ -1689,14 +1818,14 @@ class CodificadorADN:
             self._emit(0)  # _llamadaFuncion
             self._emit_llamada_funcion(ctx)
         elif isinstance(ctx, ast.Name):
-            self._emit(1)  # _variable
-            self._emit_variable(ctx.id)
+            self._emit(1)  # _usarVariable
+            self._usar_variable(ctx.id)
         else:
             raise ConversionError(f"with context no soportado: {ast.dump(ctx)}")
 
         if isinstance(item.optional_vars, ast.Name):
             self._emit(0)
-            self._emit_variable(item.optional_vars.id)
+            self._definir_variable(item.optional_vars.id)
         else:
             self._emit(1)
         self._emit_bloque_sentencias(st.body, contexto="codigo")
@@ -1704,7 +1833,7 @@ class CodificadorADN:
     def _emit_match(self, st: ast.Match) -> None:
         if isinstance(st.subject, ast.Name):
             self._emit(0)
-            self._emit_variable(st.subject.id)
+            self._usar_variable(st.subject.id)
         elif isinstance(st.subject, ast.Call):
             self._emit(1)
             self._emit_llamada_funcion(st.subject)
@@ -1739,8 +1868,8 @@ class CodificadorADN:
         if guard is not None:
             self._emit(1)  # _patronGuarda
             if isinstance(pat, ast.MatchAs) and pat.name:
-                self._emit(0)  # _variable
-                self._emit_variable(pat.name)
+                self._emit(0)  # _definirVariable
+                self._definir_variable(pat.name)
             else:
                 self._emit(1)  # _patronSimple
                 self._emit_patron_simple(pat)
@@ -1781,7 +1910,7 @@ class CodificadorADN:
                 self._emit(0 if i < len(pat.patterns) - 1 else 1)
         elif isinstance(pat, ast.MatchClass) and isinstance(pat.cls, ast.Name):
             self._elegir(bg._patronSimple, bg._patronClase)
-            self._emit_variable(pat.cls.id)
+            self._usar_variable(pat.cls.id)
             if pat.patterns:
                 self._emit(0)
                 for i, sub in enumerate(pat.patterns):
@@ -1896,8 +2025,9 @@ class CodificadorADN:
                 self._elegir(bg._builtin, bg._builtinTipos)
                 self._elegir_prefijo(bg._builtinTipos, expr.id)
                 return
-            self._elegir(bg._dato, bg._variable)
-            self._emit_variable(expr.id)
+            # CAMBIO (Contextos de variables): `_dato` referencia variables con `_usarVariable`.
+            self._elegir(bg._dato, bg._usarVariable)
+            self._usar_variable(expr.id)
             return
 
         if isinstance(expr, ast.JoinedStr):
@@ -1906,14 +2036,15 @@ class CodificadorADN:
 
         if isinstance(expr, ast.List):
             if not expr.elts:
-                # [] -> [0 for a0 in "a" if False]
+                # CAMBIO (Contextos de variables): `[]` usa `_listComprehension` que abre ContextoVariables.
                 self._elegir(bg._dato, bg._comprehension)
                 self._elegir(bg._comprehension, bg._listComprehension)
-                self._emit_dato_u_operacion(ast.Constant(0))
-                self._emit_variable(self._nuevo_tmp("v"))
-                self._emit_dato(ast.Constant("a"))
-                self._emit(0)  # if
-                self._emit_condicion(ast.Constant(False))
+                with self._en_contexto():
+                    self._emit_dato_u_operacion(ast.Constant(0))
+                    self._definir_variable(self._nuevo_tmp("v"))
+                    self._emit_dato(ast.Constant("a"))
+                    self._emit(0)  # if
+                    self._emit_condicion(ast.Constant(False))
                 return
             self._elegir(bg._dato, bg._conjunto)
             self._elegir(bg._conjunto, bg._lista)
@@ -1938,13 +2069,15 @@ class CodificadorADN:
 
         if isinstance(expr, ast.Set):
             if not expr.elts:
+                # CAMBIO (Contextos de variables): `set()` usa `_setComprehension` con ContextoVariables.
                 self._elegir(bg._dato, bg._comprehension)
                 self._elegir(bg._comprehension, bg._setComprehension)
-                self._emit_dato_u_operacion(ast.Constant(0))
-                self._emit_variable(self._nuevo_tmp("v"))
-                self._emit_dato(ast.Constant("a"))
-                self._emit(0)
-                self._emit_condicion(ast.Constant(False))
+                with self._en_contexto():
+                    self._emit_dato_u_operacion(ast.Constant(0))
+                    self._definir_variable(self._nuevo_tmp("v"))
+                    self._emit_dato(ast.Constant("a"))
+                    self._emit(0)
+                    self._emit_condicion(ast.Constant(False))
                 return
             self._elegir(bg._dato, bg._conjunto)
             self._elegir(bg._conjunto, bg._set)
@@ -1953,14 +2086,16 @@ class CodificadorADN:
 
         if isinstance(expr, ast.Dict):
             if not expr.keys:
+                # CAMBIO (Contextos de variables): `{}` usa `_dictComprehension` con ContextoVariables.
                 self._elegir(bg._dato, bg._comprehension)
                 self._elegir(bg._comprehension, bg._dictComprehension)
-                self._emit_dato_u_operacion(ast.Constant(0))
-                self._emit_dato_u_operacion(ast.Constant(0))
-                self._emit_variable(self._nuevo_tmp("v"))
-                self._emit_dato(ast.Constant("a"))
-                self._emit(0)
-                self._emit_condicion(ast.Constant(False))
+                with self._en_contexto():
+                    self._emit_dato_u_operacion(ast.Constant(0))
+                    self._emit_dato_u_operacion(ast.Constant(0))
+                    self._definir_variable(self._nuevo_tmp("v"))
+                    self._emit_dato(ast.Constant("a"))
+                    self._emit(0)
+                    self._emit_condicion(ast.Constant(False))
                 return
             # CAMBIO (Ampliación Bloque 1): permite `_operacion` directa en valores de dict.
             if all(
@@ -2019,8 +2154,9 @@ class CodificadorADN:
 
         if isinstance(expr, ast.Attribute):
             if isinstance(expr.value, ast.Name):
+                # CAMBIO (Contextos de variables): el objeto base usa `_usarVariable`.
                 self._elegir(bg._dato, bg._leerAtributoClase)
-                self._emit_variable(expr.value.id)
+                self._usar_variable(expr.value.id)
                 self._emit_variable(expr.attr)
             else:
                 self._emit_dato(
@@ -2301,9 +2437,11 @@ class CodificadorADN:
         padre_op: Optional[ast.operator] = None,
         es_derecho: bool = False,
     ) -> None:
+        # CAMBIO (Contextos de variables): `_usarVariable` para variable, `_definirVariable`
+        # en comprehension vacía y `_usarVariable` en base de `_leerAtributoClase`.
         if isinstance(expr, ast.Name) and expr.id not in _BUILTIN_TIPOS:
-            self._emit(0)  # _variable
-            self._emit_variable(expr.id)
+            self._emit(0)  # _usarVariable
+            self._usar_variable(expr.id)
         elif isinstance(expr, ast.Constant) and isinstance(expr.value, (int, float, complex)) and not isinstance(expr.value, bool):
             self._emit(1)  # _numero
             self._emit_numero(expr.value)
@@ -2352,9 +2490,10 @@ class CodificadorADN:
             if isinstance(expr, ast.List) and not expr.elts:
                 self._elegir(bg._conjunto, bg._comprehension)
                 self._elegir(bg._comprehension, bg._listComprehension)
-                self._emit_dato_u_operacion(ast.Constant(0))
-                self._emit_variable(self._nuevo_tmp("v"))
-                self._emit_dato(ast.Constant("a"))
+                with self._en_contexto():
+                    self._emit_dato_u_operacion(ast.Constant(0))
+                    self._definir_variable(self._nuevo_tmp("v"))
+                    self._emit_dato(ast.Constant("a"))
                 self._emit(0)
                 self._emit_condicion(ast.Constant(False))
             elif isinstance(expr, ast.List):
@@ -2376,7 +2515,7 @@ class CodificadorADN:
                 raise ConversionError(f"Conjunto vacío inesperado en operando: {ast.dump(expr)}")
         elif isinstance(expr, ast.Attribute) and isinstance(expr.value, ast.Name):
             self._emit(8)  # _leerAtributoClase
-            self._emit_variable(expr.value.id)
+            self._usar_variable(expr.value.id)
             self._emit_variable(expr.attr)
         elif isinstance(expr, ast.Call) and isinstance(expr.func, ast.Attribute) and self._es_cadena_metodos_directa(expr):
             self._emit(9)  # _invocarMetodo
@@ -2402,8 +2541,9 @@ class CodificadorADN:
     def _emit_condicion_como_dato_exacto(self, expr: ast.expr) -> None:
         """Emite una `_condicion` que evalúa exactamente al valor de `expr`."""
         if isinstance(expr, ast.Name) and expr.id not in _BUILTIN_TIPOS:
-            self._elegir(bg._condicion, bg._variable)
-            self._emit_variable(expr.id)
+            # CAMBIO (Contextos de variables): `_condicion` usa `_usarVariable`.
+            self._elegir(bg._condicion, bg._usarVariable)
+            self._usar_variable(expr.id)
         elif isinstance(expr, ast.Call) and isinstance(expr.func, ast.Name) and expr.func.id not in _BUILTINS_CON_ARGS:
             self._elegir(bg._condicion, bg._llamadaFuncion)
             self._emit_llamada_funcion(expr)
@@ -2514,12 +2654,45 @@ class CodificadorADN:
             and expr.func.value.id == "epi"
             and expr.func.attr == "activo"
             and len(expr.args) == 1
-            and isinstance(expr.args[0], ast.Constant)
-            and isinstance(expr.args[0].value, int)
-            and 0 <= expr.args[0].value < NUM_CANALES
         ):
-            self._elegir(bg._condicion, eg._condicionEpigenetica)
-            self._emit(expr.args[0].value)
+            arg0 = expr.args[0]
+            if (
+                isinstance(arg0, ast.Constant)
+                and isinstance(arg0.value, int)
+                and not isinstance(arg0.value, bool)
+                and 0 <= arg0.value < NUM_CANALES
+            ):
+                self._elegir(bg._condicion, eg._condicionEpigenetica)
+                self._emit(arg0.value)
+                return
+            # CAMBIO (Contextos de variables + epi.activo dinámico): si `canal` no es literal,
+            # `epi` queda sombreada en `(0, 0)` dentro de funciones con parámetros.
+            # Se reduce a disyunción sobre `0..NUM_CANALES-1` usando `_condicionEpigenetica`.
+            if not isinstance(arg0, ast.Name):
+                raise ConversionError(f"Argumento dinámico de epi.activo no soportado: {ast.dump(arg0)}")
+            ramas = [
+                ast.BoolOp(
+                    op=ast.And(),
+                    values=[
+                        ast.Compare(
+                            left=ast.Name(id=arg0.id, ctx=ast.Load()),
+                            ops=[ast.Eq()],
+                            comparators=[ast.Constant(i)],
+                        ),
+                        ast.Call(
+                            func=ast.Attribute(
+                                value=ast.Name(id="epi", ctx=ast.Load()),
+                                attr="activo",
+                                ctx=ast.Load(),
+                            ),
+                            args=[ast.Constant(i)],
+                            keywords=[],
+                        ),
+                    ],
+                )
+                for i in range(NUM_CANALES)
+            ]
+            self._emit_condicion(ast.BoolOp(op=ast.Or(), values=ramas))
             return
 
         if isinstance(expr, ast.Compare):
@@ -2560,8 +2733,9 @@ class CodificadorADN:
             return
 
         if isinstance(expr, ast.Name):
-            self._elegir(bg._condicion, bg._variable)
-            self._emit_variable(expr.id)
+            # CAMBIO (Contextos de variables): `_condicion` referencia variables con `_usarVariable`.
+            self._elegir(bg._condicion, bg._usarVariable)
+            self._usar_variable(expr.id)
             return
 
         if isinstance(expr, ast.Call) and isinstance(expr.func, ast.Name):
@@ -2583,8 +2757,9 @@ class CodificadorADN:
             return
 
         if isinstance(expr, ast.Attribute) and isinstance(expr.value, ast.Name):
+            # CAMBIO (Contextos de variables): el objeto base usa `_usarVariable`.
             self._elegir(bg._condicion, bg._leerAtributoClase)
-            self._emit_variable(expr.value.id)
+            self._usar_variable(expr.value.id)
             self._emit_variable(expr.attr)
             return
 
@@ -2601,31 +2776,39 @@ class CodificadorADN:
 
     # --- Comprehensions y Lambdas ---
 
+    # CAMBIO (Contextos de variables): cada comprehension abre ContextoVariables
+    # y define la variable de iteración con `_definirVariable`.
     def _emit_comprehension(self, expr: ast.expr) -> None:
         gen = expr.generators[0]
         if isinstance(expr, ast.ListComp):
             self._elegir(bg._comprehension, bg._listComprehension)
-            self._emit_dato_u_operacion(expr.elt)
         elif isinstance(expr, ast.SetComp):
             self._elegir(bg._comprehension, bg._setComprehension)
-            self._emit_dato_u_operacion(expr.elt)
         elif isinstance(expr, ast.GeneratorExp):
             self._elegir(bg._comprehension, bg._generatorExpression)
-            self._emit_dato_u_operacion(expr.elt)
         elif isinstance(expr, ast.DictComp):
             self._elegir(bg._comprehension, bg._dictComprehension)
-            self._emit_dato_u_operacion(expr.key)
-            self._emit_dato_u_operacion(expr.value)
 
-        self._emit_variable(gen.target.id if isinstance(gen.target, ast.Name) else self._nuevo_tmp("it"))
-        self._emit_dato(gen.iter)
-        if gen.ifs:
-            self._emit(0)
-            cond = gen.ifs[0] if len(gen.ifs) == 1 else ast.BoolOp(op=ast.And(), values=gen.ifs)
-            self._emit_condicion(cond)
-        else:
-            self._emit(1)
+        with self._en_contexto():
+            if isinstance(expr, ast.DictComp):
+                self._emit_dato_u_operacion(expr.key)
+                self._emit_dato_u_operacion(expr.value)
+            else:
+                self._emit_dato_u_operacion(expr.elt)
 
+            self._definir_variable(
+                gen.target.id if isinstance(gen.target, ast.Name) else self._nuevo_tmp("it")
+            )
+            self._emit_dato(gen.iter)
+            if gen.ifs:
+                self._emit(0)
+                cond = gen.ifs[0] if len(gen.ifs) == 1 else ast.BoolOp(op=ast.And(), values=gen.ifs)
+                self._emit_condicion(cond)
+            else:
+                self._emit(1)
+
+    # CAMBIO (Contextos de variables): `lambda` abre ContextoVariables y define
+    # sus parámetros en dicho contexto.
     def _emit_lambda(self, expr: ast.Lambda) -> None:
         args = expr.args
         pos_todos = list(args.posonlyargs) + list(args.args)
@@ -2633,26 +2816,27 @@ class CodificadorADN:
         sin_def = pos_todos[: len(pos_todos) - n_def]
         con_def = list(zip(pos_todos[len(pos_todos) - n_def :], args.defaults))
 
-        if not sin_def and not con_def and args.vararg is None and args.kwarg is None:
-            self._emit(0)  # _stop (lambda sin argumentos)
-        else:
-            self._emit(1)  # _listaArgumentosLambda
-            if sin_def:
-                self._emit(0)  # _lambdaPosicionales
-                for i, a in enumerate(sin_def):
-                    self._emit_variable(a.arg)
-                    if i < len(sin_def) - 1:
-                        self._emit(0)
-                    elif con_def or args.vararg or args.kwarg:
-                        self._emit(1)
-                        self._emit_lambda_desde_default(con_def, args.vararg, args.kwarg)
-                    else:
-                        self._emit(2)
+        with self._en_contexto():
+            if not sin_def and not con_def and args.vararg is None and args.kwarg is None:
+                self._emit(0)  # _stop (lambda sin argumentos)
             else:
-                self._emit(1)  # _lambdaDesdeDefault
-                self._emit_lambda_desde_default(con_def, args.vararg, args.kwarg)
+                self._emit(1)  # _listaArgumentosLambda
+                if sin_def:
+                    self._emit(0)  # _lambdaPosicionales
+                    for i, a in enumerate(sin_def):
+                        self._definir_variable(a.arg)
+                        if i < len(sin_def) - 1:
+                            self._emit(0)
+                        elif con_def or args.vararg or args.kwarg:
+                            self._emit(1)
+                            self._emit_lambda_desde_default(con_def, args.vararg, args.kwarg)
+                        else:
+                            self._emit(2)
+                else:
+                    self._emit(1)  # _lambdaDesdeDefault
+                    self._emit_lambda_desde_default(con_def, args.vararg, args.kwarg)
 
-        self._emit_dato_u_operacion(expr.body)
+            self._emit_dato_u_operacion(expr.body)
 
     def _emit_lambda_desde_default(
         self,
@@ -2663,7 +2847,7 @@ class CodificadorADN:
         if con_def:
             self._emit(0)  # _lambdaDefault
             for i, (a, d) in enumerate(con_def):
-                self._emit_variable(a.arg)
+                self._definir_variable(a.arg)
                 self._emit_dato(d)
                 if i < len(con_def) - 1:
                     self._emit(0)
@@ -2681,22 +2865,23 @@ class CodificadorADN:
     ) -> None:
         if vararg is not None:
             self._emit(0)
-            self._emit_variable(vararg.arg)
+            self._definir_variable(vararg.arg)
             if kwarg is not None:
                 self._emit(0)
-                self._emit_variable(kwarg.arg)
+                self._definir_variable(kwarg.arg)
             else:
                 self._emit(1)
         elif kwarg is not None:
             self._emit(1)
-            self._emit_variable(kwarg.arg)
+            self._definir_variable(kwarg.arg)
 
     # --- Indexación, Slicing y Desempaquetado ---
 
     def _emit_base_indice(self, expr: ast.expr) -> None:
+        # CAMBIO (Contextos de variables): la base de indexación usa `_usarVariable`.
         if isinstance(expr, ast.Name):
-            self._emit(0)  # _variable
-            self._emit_variable(expr.id)
+            self._emit(0)  # _usarVariable
+            self._usar_variable(expr.id)
         elif isinstance(expr, ast.Call):
             self._emit(1)  # _llamadaFuncion
             self._emit_llamada_funcion(expr)
@@ -2726,17 +2911,18 @@ class CodificadorADN:
             self._emit(0)  # _dato
             self._emit_dato(sl)
 
+    # CAMBIO (Contextos de variables): los destinos de desempaquetado usan `_definirVariable`.
     def _emit_lista_vars_sin_estrella(self, nombres: list[str]) -> None:
         for i, nom in enumerate(nombres):
-            self._emit_variable(nom)
+            self._definir_variable(nom)
             self._emit(0 if i < len(nombres) - 1 else 1)
 
     def _emit_objetivo_desempaquetado(self, elts: list[ast.expr]) -> None:
         starred_idx = [i for i, e in enumerate(elts) if isinstance(e, ast.Starred)]
         if not starred_idx:
             nombres = [e.id for e in elts if isinstance(e, ast.Name)]
-            self._emit(0)  # [_variable, ", ", _listaVariablesSinEstrella]
-            self._emit_variable(nombres[0])
+            self._emit(0)  # [_definirVariable, ", ", _listaVariablesSinEstrella]
+            self._definir_variable(nombres[0])
             self._emit_lista_vars_sin_estrella(nombres[1:])
         else:
             idx = starred_idx[0]
@@ -2744,13 +2930,13 @@ class CodificadorADN:
             antes = [e.id for e in elts[:idx] if isinstance(e, ast.Name)]
             despues = [e.id for e in elts[idx + 1 :] if isinstance(e, ast.Name)]
             if idx == 0:
-                self._emit(1)  # ["*", _variable, ", ", _listaVariablesSinEstrella]
-                self._emit_variable(star_var)
+                self._emit(1)  # ["*", _definirVariable, ", ", _listaVariablesSinEstrella]
+                self._definir_variable(star_var)
                 self._emit_lista_vars_sin_estrella(despues)
             else:
-                self._emit(2)  # [_listaVariablesSinEstrella, ", *", _variable, ...]
+                self._emit(2)  # [_listaVariablesSinEstrella, ", *", _definirVariable, ...]
                 self._emit_lista_vars_sin_estrella(antes)
-                self._emit_variable(star_var)
+                self._definir_variable(star_var)
                 if despues:
                     self._emit(0)
                     self._emit_lista_vars_sin_estrella(despues)
@@ -2800,7 +2986,8 @@ class CodificadorADN:
     def _emit_llamada_funcion(self, call: ast.Call) -> None:
         if not isinstance(call.func, ast.Name):
             raise ConversionError(f"Llamada no simple en _llamadaFuncion: {ast.dump(call)}")
-        self._emit_variable(call.func.id)
+        # CAMBIO (Contextos de variables): la función llamada usa `_usarVariable`.
+        self._usar_variable(call.func.id)
         if call.args or call.keywords:
             self._emit(0)
             self._emit_argumentos_llamada(call.args, call.keywords)
@@ -2823,9 +3010,10 @@ class CodificadorADN:
             actual = actual.func.value
         cadena.reverse()
 
+        # CAMBIO (Contextos de variables): el receptor del método usa `_usarVariable`.
         if isinstance(actual, ast.Name):
-            self._emit(0)  # _variable
-            self._emit_variable(actual.id)
+            self._emit(0)  # _usarVariable
+            self._usar_variable(actual.id)
         elif isinstance(actual, ast.Call) and isinstance(actual.func, ast.Name):
             self._emit(1)  # _llamadaFuncion
             self._emit_llamada_funcion(actual)
