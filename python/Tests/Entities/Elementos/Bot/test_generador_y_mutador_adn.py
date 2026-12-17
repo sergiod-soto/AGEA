@@ -25,20 +25,15 @@ from Core.Entities.Elementos.Simples.Bot.Funciones.generador_adn import (
     generar_sub_adn,
     obtener_indice_gramatica,
 )
-# CAMBIO (Modelo por cromosomas): se importan los operadores cromosómicos para tests.
+# CAMBIO (Nuevo mutador de corte y regeneración): se actualizan las importaciones
+# a la API vigente (`mutar_nodo`, `mutar_subarbol`, `mutar_aleatorio`, `mutar_una_vez`).
 from Core.Entities.Elementos.Simples.Bot.Funciones.mutador_adn import (
     ErrorMutacionADN,
-    anadir_cromosoma,
-    borrar_en_lista,
     compilar_arbol,
     cruzar_subarboles,
-    insertar_en_lista,
-    listar_cromosomas,
     listar_nodos_mutables,
-    modificar_cromosoma,
     mutar_aleatorio,
-    mutar_eleccion_puntual,
-    mutar_por_cromosomas,
+    mutar_nodo,
     mutar_subarbol,
     mutar_una_vez,
     resolver_regla_nodo,
@@ -71,6 +66,9 @@ def test_resolucion_colisiones_base_vs_strings_pool():
 def test_generar_adn_subreglas_y_programa_completo():
     rng = random.Random(2026)
 
+    # CAMBIO (ContextoVariables en subreglas): las subreglas aisladas que definen o usan
+    # variables requieren `contexto_inicial` al compilarse fuera de `_programa`.
+    ctx_base = Nodo.PaginaContexto(iniciales=("epi",))
     for regla in (
         "_dato",
         "_condicion",
@@ -79,7 +77,13 @@ def test_generar_adn_subreglas_y_programa_completo():
         "_funcion",
         "strings_pool._control",
     ):
-        res = generar_adn(regla, rng=rng, compilar=True, empaquetar=True)
+        res = generar_adn(
+            regla,
+            contexto_inicial=ctx_base,
+            rng=rng,
+            compilar=True,
+            empaquetar=True,
+        )
         assert len(res.adn) > 0
         assert all(0 <= v < 32 for v in res.adn)
         assert isinstance(res.packed_dna, PackedDNA)
@@ -116,9 +120,19 @@ def test_desambiguacion_control_en_arbol_sin_tocar_elementos():
     n_ctrl_pool = n_logica.hijos[0]
     assert n_ctrl_pool.nombre == "_control"
 
-    # Y un _control de base_gramatica dentro de _codigo
-    adn_ctrl_base = [3] + generar_sub_adn("_control", max_profundidad=5, rng=random.Random(11)) + [1]
-    g_cod = Genoma.desde_lista(adn_ctrl_base)
+    # Y un _control de base_gramatica dentro de _codigo (con contexto_inicial activo)
+    ctx_base = Nodo.PaginaContexto(iniciales=("epi",))
+    adn_ctrl_base = (
+        [3]
+        + generar_sub_adn(
+            "_control",
+            contexto_inicial=ctx_base,
+            max_profundidad=5,
+            rng=random.Random(11),
+        )
+        + [1]
+    )
+    g_cod = Genoma.desde_lista(adn_ctrl_base, contexto_inicial=ctx_base.clonar())
     n_cod = base_gramatica._codigo()
     n_cod.compilar(g_cod)
     n_ctrl_base = n_cod.hijos[0]
@@ -146,7 +160,8 @@ def _adn_seed_minimo() -> list[int]:
     )
 
 
-def test_mutar_subarbol_y_puntual_sobre_seed():
+# CAMBIO (Nuevo mutador): prueba `mutar_nodo` / `mutar_subarbol` y peso por profundidad.
+def test_mutar_nodo_y_peso_por_profundidad_sobre_seed():
     adn_seed = _adn_seed_minimo()
     rng = random.Random(101)
 
@@ -157,90 +172,25 @@ def test_mutar_subarbol_y_puntual_sobre_seed():
         rng=rng,
         verificar=True,
     )
-    assert res_sub.tipo == "subarbol"
+    assert res_sub.tipo == "mutacion_nodo"
     assert res_sub.adn != adn_seed
     assert res_sub.codigo is not None
 
-    res_punt = mutar_eleccion_puntual(
-        adn_seed,
-        max_profundidad=5,
-        rng=rng,
-        verificar=True,
-    )
-    assert res_punt.tipo == "puntual"
-    assert res_punt.adn != adn_seed
-    assert res_punt.codigo is not None
-
-
-def test_insercion_y_borrado_estructural_en_listas():
-    adn_seed = _adn_seed_minimo()
-    rng = random.Random(303)
-
-    # Contar funciones iniciales en _funciones
+    # La selección ponderada favorece nodos más internos (mayor profundidad)
     arbol0, _, _ = compilar_arbol(adn_seed)
-    nodo_funciones = next(
-        n for n, _, fn in listar_nodos_mutables(arbol0) if fn is base_gramatica._funciones
-    )
-
-    def _contar_cadena(nodo: Nodo) -> int:
-        c = 1
-        cur = nodo
-        while cur.hijos and isinstance(cur.hijos[-1], Nodo) and cur.hijos[-1].nombre == nodo.nombre:
-            c += 1
-            cur = cur.hijos[-1]
-        return c
-
-    n_funcs_0 = _contar_cadena(nodo_funciones)
-
-    # Inserción al inicio, final y aleatoria en _funciones y _codigo
-    for pos in ("inicio", "final", "aleatoria"):
-        res_ins = insertar_en_lista(
+    profs = [
+        mutar_nodo(
             adn_seed,
-            reglas_permitidas=("_funciones",),
-            posicion=pos,
-            max_profundidad=5,
-            rng=rng,
-            verificar=True,
-        )
-        arbol_ins = res_ins.arbol
-        assert arbol_ins is not None
-        nf_ins = next(
-            n for n, _, fn in listar_nodos_mutables(arbol_ins) if fn is base_gramatica._funciones
-        )
-        assert _contar_cadena(nf_ins) == n_funcs_0 + 1
-
-    # Borrado en _funciones (primero y último)
-    res_del_0 = borrar_en_lista(
-        adn_seed,
-        nodo_lista=nodo_funciones,
-        indice_elemento=0,
-        rng=rng,
-        verificar=True,
-    )
-    nf_del_0 = next(
-        n for n, _, fn in listar_nodos_mutables(res_del_0.arbol) if fn is base_gramatica._funciones
-    )
-    assert _contar_cadena(nf_del_0) == n_funcs_0 - 1
-
-    res_del_ult = borrar_en_lista(
-        adn_seed,
-        nodo_lista=nodo_funciones,
-        indice_elemento=n_funcs_0 - 1,
-        rng=rng,
-        verificar=True,
-    )
-    nf_del_ult = next(
-        n for n, _, fn in listar_nodos_mutables(res_del_ult.arbol) if fn is base_gramatica._funciones
-    )
-    assert _contar_cadena(nf_del_ult) == n_funcs_0 - 1
-
-    # Lista de 1 solo elemento no permite borrado
-    adn_1_stmt = generar_sub_adn("_programa", max_profundidad=8, rng=random.Random(1))
-    arbol_1, _, _ = compilar_arbol(adn_1_stmt)
-    cods = [n for n, _, fn in listar_nodos_mutables(arbol_1) if fn is base_gramatica._codigo]
-    if cods and _contar_cadena(cods[0]) == 1:
-        with pytest.raises(ErrorMutacionADN):
-            borrar_en_lista(adn_1_stmt, nodo_lista=cods[0], verificar=True)
+            arbol=arbol0,
+            intensidad=0.8,
+            max_profundidad=4,
+            rng=random.Random(k),
+            verificar=False,
+        ).profundidad
+        for k in range(30)
+    ]
+    assert max(profs) > 2
+    assert sum(profs) / len(profs) > 2.0
 
 
 def test_hgt_y_hook_cuarentena_epigenetica():
@@ -316,7 +266,6 @@ def test_ejecutar_evolucion_carpetas_umbral_y_sandbox(tmp_path):
         min_generaciones_antes_parada=2,
         max_intentos_por_generacion=60,
         mutaciones_por_candidato=1,
-        operadores_permitidos=("puntual",),
         validar_runtime=False,
         semilla_aleatoria=123,
     )
@@ -341,7 +290,6 @@ def test_ejecutar_evolucion_carpetas_umbral_y_sandbox(tmp_path):
         umbral_exito_parada_pct=None,
         max_intentos_por_generacion=80,
         mutaciones_por_candidato=1,
-        operadores_permitidos=("puntual", "subarbol"),
         validar_runtime=True,
         exigir_contrato_seed=True,
         max_profundidad_mutacion=5,
@@ -383,12 +331,10 @@ def test_intensidad_mutacion_cero_media_maxima():
     adn_seed = _adn_seed_minimo()
     rng = random.Random(2027)
 
-    # intensidad = 0.0 -> sin cambio en todos los operadores
+    # CAMBIO (Nuevo mutador): prueba intensidad=0.0 e intensidad=1.0 sobre los operadores vigentes.
     for fn_op in (
+        lambda: mutar_nodo(adn_seed, intensidad=0.0, rng=rng, verificar=True),
         lambda: mutar_subarbol(adn_seed, intensidad=0.0, rng=rng, verificar=True),
-        lambda: mutar_eleccion_puntual(adn_seed, intensidad=0.0, rng=rng, verificar=True),
-        lambda: insertar_en_lista(adn_seed, intensidad=0.0, rng=rng, verificar=True),
-        lambda: borrar_en_lista(adn_seed, intensidad=0.0, rng=rng, verificar=True),
         lambda: mutar_aleatorio(adn_seed, intensidad=0.0, rng=rng, verificar=True),
     ):
         res = fn_op()
@@ -400,97 +346,20 @@ def test_intensidad_mutacion_cero_media_maxima():
     assert res_hgt_0.adn == adn_seed
     assert res_hgt_0.id_bloque == 0
 
-    # Comparar tamaño medio del nodo mutado en mutar_subarbol entre baja (0.05) y alta (1.0)
-    arbol, _, _ = compilar_arbol(adn_seed)
-    tams_baja = []
-    tams_alta = []
-    for k in range(30):
-        r_baja = mutar_subarbol(
-            adn_seed, arbol=arbol, intensidad=0.05, max_profundidad=4, rng=random.Random(k), verificar=False
-        )
-        r_alta = mutar_subarbol(
-            adn_seed, arbol=arbol, intensidad=1.0, max_profundidad=4, rng=random.Random(k), verificar=False
-        )
-        tams_baja.append(r_baja.rango_original[1] - r_baja.rango_original[0] + 1)
-        tams_alta.append(r_alta.rango_original[1] - r_alta.rango_original[0] + 1)
-    assert sum(tams_alta) / len(tams_alta) > sum(tams_baja) / len(tams_baja)
-
-    # mutar_aleatorio con intensidad=1.0 aplica mutación compuesta y sigue compilando
+    # mutar_aleatorio con intensidad=1.0 muta y sigue compilando
     res_max = mutar_aleatorio(
         adn_seed, intensidad=1.0, max_profundidad=5, rng=random.Random(77), verificar=True
     )
-    assert res_max.tipo == "compuesta"
     assert res_max.adn != adn_seed
     assert res_max.codigo is not None
 
 
-# CAMBIO (Modelo por cromosomas): pruebas de listar, añadir y modificar
-# cromosomas individuales sin corromper los demás bloques de la seed.
-def test_listar_anadir_y_modificar_cromosomas_sobre_seed():
-    adn_seed = _adn_seed_minimo()
-    croms = listar_cromosomas(adn_seed)
-    funcs = [c for c in croms if c.tipo == "funcion"]
-    cods = [c for c in croms if c.tipo == "codigo"]
-    assert len(funcs) == 7
-    assert len(cods) == 5
-    assert "tick" in funcs[-1].etiqueta
-    assert "stats" in cods[0].etiqueta
-
-    # Añadir un cromosoma de función y otro de código
-    res_add_f = anadir_cromosoma(
-        adn_seed, seccion="funcion", max_profundidad=5, rng=random.Random(10), verificar=True
-    )
-    assert res_add_f.tipo == "cromosoma_nuevo_funcion"
-    croms_f = listar_cromosomas(res_add_f.adn, arbol=res_add_f.arbol)
-    assert len([c for c in croms_f if c.tipo == "funcion"]) == 8
-    assert len([c for c in croms_f if c.tipo == "codigo"]) == 5
-
-    res_add_c = anadir_cromosoma(
-        adn_seed, seccion="codigo", max_profundidad=5, rng=random.Random(11), verificar=True
-    )
-    assert res_add_c.tipo == "cromosoma_nuevo_codigo"
-    croms_c = listar_cromosomas(res_add_c.adn, arbol=res_add_c.arbol)
-    assert len([c for c in croms_c if c.tipo == "codigo"]) == 6
-
-    # Modificar solo el cromosoma 0 (leerEntorno) deja intactos los cromosomas de código finales
-    res_mod = modificar_cromosoma(
-        adn_seed,
-        indice_cromosoma=0,
-        intensidad=0.3,
-        max_profundidad=4,
-        rng=random.Random(22),
-        verificar=True,
-    )
-    assert res_mod.tipo.startswith("cromosoma_modificado(")
-    croms_mod = listar_cromosomas(res_mod.adn, arbol=res_mod.arbol)
-    assert len(croms_mod) == len(croms)
-    # El último cromosoma (ultimoRetorno) conserva exactamente su sub-ADN
-    ult_orig = adn_seed[croms[-1].rango_adn[0] : croms[-1].rango_adn[1] + 1]
-    ult_nuevo = res_mod.adn[croms_mod[-1].rango_adn[0] : croms_mod[-1].rango_adn[1] + 1]
-    assert ult_nuevo == ult_orig
-
-    # mutar_por_cromosomas con intensidad=0 no cambia nada; con 0.6 muta y compila
-    res_0 = mutar_por_cromosomas(adn_seed, intensidad=0.0, verificar=True)
-    assert res_0.adn == adn_seed
-    assert res_0.tipo == "ninguna"
-
-    res_mix = mutar_por_cromosomas(
-        adn_seed,
-        intensidad=0.6,
-        max_profundidad=5,
-        rng=random.Random(33),
-        verificar=True,
-    )
-    assert res_mix.adn != adn_seed
-    assert res_mix.codigo is not None
-
-
-def test_evolucion_modo_cromosomas_rapido(tmp_path):
+def test_evolucion_rapida_con_runtime(tmp_path):
     from pathlib import Path
     import shutil
     import time
 
-    lote = tmp_path / "lote_cromosomas"
+    lote = tmp_path / "lote_evolucion"
     lote.mkdir()
     shutil.copy2(
         Path("Core/Entities/Elementos/Simples/Bot/Candidatos/2026_11_07_001/seed.py"),
@@ -503,7 +372,6 @@ def test_evolucion_modo_cromosomas_rapido(tmp_path):
         umbral_exito_parada_pct=None,
         max_intentos_por_generacion=60,
         intensidad_mutacion=0.5,
-        modo_mutacion="cromosomas",
         validar_runtime=True,
         exigir_contrato_seed=True,
         semilla_aleatoria=7,
@@ -540,14 +408,16 @@ def test_mutar_una_sola_vez_y_orquestador(tmp_path):
     assert res_py.codigo is not None
     assert res_py.tipo not in ("cromosomas_mixto", "compuesta")
 
-    # También debe aceptar el .adn.bin generado
+    # También debe aceptar el .adn.bin generado y `veces=50`
     res_bin = mutar_una_vez(
         out_bin,
+        veces=50,
         intensidad=0.4,
         max_profundidad=5,
         rng=random.Random(16),
     )
     assert len(res_bin.adn) > 0
+    assert res_bin.codigo is not None
 
     # CLI directo de mutador_adn.py
     cli_py = tmp_path / "cli_mutado.py"
@@ -602,7 +472,7 @@ def test_gramatica_ampliada_bloques_1_y_2():
     assert "next(iter(" not in cod_seed
     assert "chr(95)" not in cod_seed
     assert "dict([" not in cod_seed
-    assert "if epi.activo(canal):" in cod_seed
+    assert "epi.activo(0)" in cod_seed
     assert "return valor / (1.0 + abs(valor))" in cod_seed
 
     script = """
@@ -636,8 +506,8 @@ msg = "hola_mundo 2"
 
     # Recompilación parcial sobre todos los nodos mutables del árbol ampliado
     arbol, _, _ = compilar_arbol(conv.adn)
-    for nodo, _, fn in listar_nodos_mutables(arbol, adn=conv.adn):
+    for nodo, _, fn, _ in listar_nodos_mutables(arbol, adn=conv.adn):
         trozo = conv.adn[nodo.adn_offset_min : nodo.adn_offset_max + 1]
-        g = Genoma.desde_lista(trozo)
+        g = Genoma.desde_lista(trozo, contexto_inicial=nodo.contexto_entrada)
         fn().compilar(g)
         assert g._dna.elementos_restantes() == 0

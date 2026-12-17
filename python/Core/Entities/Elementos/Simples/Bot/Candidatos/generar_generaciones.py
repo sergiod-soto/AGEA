@@ -41,20 +41,17 @@ if str(_RAIZ_PYTHON) not in sys.path:
 
 from Core.Entities.Elementos.Simples.Bot.ADN.empaquetador import PackedDNA
 from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.elementos import Nodo
-# CAMBIO (Modelo por cromosomas): se importan los operadores cromosómicos
-# (`anadir_cromosoma`, `modificar_cromosoma`, `mutar_por_cromosomas`).
+# CAMBIO (Nuevo mutador de corte y regeneración): se importan únicamente las
+# funciones vigentes de `mutador_adn` (`mutar_nodo`, `mutar_subarbol`,
+# `mutar_aleatorio`, `mutar_una_vez`), eliminando los operadores antiguos.
 from Core.Entities.Elementos.Simples.Bot.Funciones.mutador_adn import (
     ErrorMutacionADN,
     ResultadoMutacion,
-    anadir_cromosoma,
-    borrar_en_lista,
     compilar_arbol,
-    insertar_en_lista,
-    modificar_cromosoma,
     mutar_aleatorio,
-    mutar_eleccion_puntual,
-    mutar_por_cromosomas,
+    mutar_nodo,
     mutar_subarbol,
+    mutar_una_vez,
 )
 from python_a_adn import fichero_a_adn
 
@@ -84,23 +81,11 @@ MIN_GENERACIONES_ANTES_PARADA: int = 2
 # Máximo de candidatos a intentar por generación (evita bucles si la tasa es muy baja)
 MAX_INTENTOS_POR_GENERACION: int = 400
 
-# CAMBIO (Control de intensidad): se añade `INTENSIDAD_MUTACION` en [0.0, 1.0]
+# CAMBIO (Control de intensidad): `INTENSIDAD_MUTACION` en [0.0, 1.0]
 # (0.0 = sin mutación, 1.0 = máxima) y `MUTACIONES_POR_CANDIDATO = None` para
 # que la intensidad determine el número de mutaciones salvo que se fije un entero.
 INTENSIDAD_MUTACION: float = 0.7
 MUTACIONES_POR_CANDIDATO: Optional[int] = None
-
-# CAMBIO (Modelo por cromosomas): por defecto se muta por bloques de cromosomas
-# (`"cromosomas"`: añade nuevos cromosomas en `_funciones`/`_codigo` y/o modifica
-# cromosomas existentes); usar `"libre"` para el selector antiguo sobre nodos sueltos.
-MODO_MUTACION: str = "cromosomas"
-PROB_ANADIR_CROMOSOMA: float = 0.35
-SECCION_NUEVO_CROMOSOMA: str = "aleatoria"  # "funcion" | "codigo" | "aleatoria"
-CROMOSOMAS_PROTEGIDOS: tuple[str, ...] = ()
-
-# Operadores a usar (`None` = automático según `MODO_MUTACION`; en modo `"cromosomas"`
-# permite `("anadir_cromosoma", "modificar_cromosoma")`, y en `"libre"` los 4 básicos)
-OPERADORES_PERMITIDOS: Optional[tuple[str, ...]] = None
 
 # Validación de viabilidad:
 # - `VALIDAR_RUNTIME = True`: además de compilar sintácticamente (`compile`),
@@ -148,14 +133,9 @@ class ConfigGeneraciones:
     umbral_exito_parada_pct: Optional[float] = UMBRAL_EXITO_PARADA_PCT
     min_generaciones_antes_parada: int = MIN_GENERACIONES_ANTES_PARADA
     max_intentos_por_generacion: int = MAX_INTENTOS_POR_GENERACION
-    # CAMBIO (Control de intensidad y cromosomas): campos de configuración asociados.
+    # CAMBIO (Control de intensidad): campos de configuración asociados.
     intensidad_mutacion: float = INTENSIDAD_MUTACION
     mutaciones_por_candidato: Optional[int] = MUTACIONES_POR_CANDIDATO
-    modo_mutacion: str = MODO_MUTACION
-    prob_anadir_cromosoma: float = PROB_ANADIR_CROMOSOMA
-    seccion_nuevo_cromosoma: str = SECCION_NUEVO_CROMOSOMA
-    cromosomas_protegidos: tuple[str, ...] = CROMOSOMAS_PROTEGIDOS
-    operadores_permitidos: Optional[tuple[str, ...]] = OPERADORES_PERMITIDOS
     validar_runtime: bool = VALIDAR_RUNTIME
     exigir_contrato_seed: bool = EXIGIR_CONTRATO_SEED
     bloquear_librerias_pesadas_sandbox: bool = BLOQUEAR_LIBRERIAS_PESADAS_SANDBOX
@@ -329,21 +309,20 @@ def _distancia_adn(adn_a: list[int], adn_b: list[int]) -> float:
     return round(diferentes / max_len, 4)
 
 
-# CAMBIO (Modelo por cromosomas): `_aplicar_operador` soporta los operadores
-# cromosómicos (`anadir_cromosoma`, `modificar_cromosoma`) además de los básicos.
+# CAMBIO (Nuevo mutador de corte y regeneración): `_aplicar_operador` y
+# `_mutar_candidato` delegan en `mutar_nodo` / `mutar_aleatorio` / `mutar_una_vez`.
 def _aplicar_operador(
     adn: list[int],
     operador: Optional[str],
     *,
     arbol: Optional[Nodo],
     intensidad: float,
-    seccion_nuevo: str = "aleatoria",
     max_profundidad: Optional[int],
     max_longitud: Optional[int],
     rng: random.Random,
     verificar: bool,
 ) -> ResultadoMutacion:
-    if operador is None:
+    if operador in (None, "aleatorio"):
         return mutar_aleatorio(
             adn,
             intensidad=intensidad,
@@ -352,19 +331,8 @@ def _aplicar_operador(
             rng=rng,
             verificar=verificar,
         )
-
-    dispatch: dict[str, Callable[[], ResultadoMutacion]] = {
-        "anadir_cromosoma": lambda: anadir_cromosoma(
-            adn,
-            arbol=arbol,
-            seccion=seccion_nuevo,
-            intensidad=intensidad,
-            max_profundidad=max_profundidad,
-            max_longitud=max_longitud,
-            rng=rng,
-            verificar=verificar,
-        ),
-        "modificar_cromosoma": lambda: modificar_cromosoma(
+    if operador in ("nodo", "subarbol"):
+        return mutar_nodo(
             adn,
             arbol=arbol,
             intensidad=intensidad,
@@ -372,57 +340,18 @@ def _aplicar_operador(
             max_longitud=max_longitud,
             rng=rng,
             verificar=verificar,
-        ),
-        "puntual": lambda: mutar_eleccion_puntual(
-            adn,
-            arbol=arbol,
-            intensidad=intensidad,
-            max_profundidad=max_profundidad,
-            max_longitud=max_longitud,
-            rng=rng,
-            verificar=verificar,
-        ),
-        "subarbol": lambda: mutar_subarbol(
-            adn,
-            arbol=arbol,
-            intensidad=intensidad,
-            max_profundidad=max_profundidad,
-            max_longitud=max_longitud,
-            rng=rng,
-            verificar=verificar,
-        ),
-        "insercion": lambda: insertar_en_lista(
-            adn,
-            arbol=arbol,
-            intensidad=intensidad,
-            max_profundidad=max_profundidad,
-            max_longitud=max_longitud,
-            rng=rng,
-            verificar=verificar,
-        ),
-        "borrado": lambda: borrar_en_lista(
-            adn,
-            arbol=arbol,
-            intensidad=intensidad,
-            rng=rng,
-            verificar=verificar,
-        ),
-    }
-    if operador not in dispatch:
-        raise ErrorMutacionADN(f"Operador desconocido: {operador!r}")
-    return dispatch[operador]()
+        )
+    raise ErrorMutacionADN(f"Operador desconocido: {operador!r}")
 
 
-# CAMBIO (Modelo por cromosomas): `_mutar_candidato` usa por defecto
-# `mutar_por_cromosomas` cuando `config.modo_mutacion == "cromosomas"`.
 def _mutar_candidato(
     adn_padre: list[int],
     config: ConfigGeneraciones,
     rng: random.Random,
 ) -> tuple[list[int], list[str], str]:
     """
-    Aplica mutaciones al padre según `config.modo_mutacion` y
-    `config.intensidad_mutacion`, devolviendo
+    Aplica mutaciones al padre según `config.intensidad_mutacion` y
+    `config.mutaciones_por_candidato`, devolviendo
     `(nuevo_adn, operadores_usados, fuente_python_compilada)`.
     """
     actual = list(adn_padre)
@@ -436,31 +365,33 @@ def _mutar_candidato(
         )
         return res_noop.adn, [res_noop.tipo], fuente_noop
 
-    # CAMBIO (Mutación única estricta): en modo `solo_mutar_una_vez` aplica 1 sola operación.
-    if config.mutaciones_por_candidato is None and not config.operadores_permitidos:
-        if config.modo_mutacion == "cromosomas":
-            res = mutar_por_cromosomas(
-                actual,
-                intensidad=intensidad,
-                prob_anadir=config.prob_anadir_cromosoma,
-                max_operaciones=1 if config.solo_mutar_una_vez else 4,
-                seccion_nuevo=config.seccion_nuevo_cromosoma,
-                cromosomas_protegidos=config.cromosomas_protegidos,
-                max_profundidad=config.max_profundidad_mutacion,
-                max_longitud=config.max_longitud_mutacion,
-                rng=rng,
-                verificar=True,
-            )
-        else:
-            res = mutar_aleatorio(
-                actual,
-                intensidad=intensidad,
-                max_mutaciones=1 if config.solo_mutar_una_vez else 5,
-                max_profundidad=config.max_profundidad_mutacion,
-                max_longitud=config.max_longitud_mutacion,
-                rng=rng,
-                verificar=True,
-            )
+    if config.solo_mutar_una_vez:
+        res = mutar_una_vez(
+            actual,
+            veces=1,
+            intensidad=intensidad,
+            max_profundidad=config.max_profundidad_mutacion,
+            max_longitud=config.max_longitud_mutacion,
+            rng=rng,
+            verificar=True,
+        )
+        fuente = (
+            (res.imports + "\n\n" + (res.codigo or ""))
+            if res.imports
+            else (res.codigo or "")
+        )
+        return res.adn, [res.tipo], fuente
+
+    if config.mutaciones_por_candidato is None:
+        res = mutar_aleatorio(
+            actual,
+            intensidad=intensidad,
+            max_mutaciones=5,
+            max_profundidad=config.max_profundidad_mutacion,
+            max_longitud=config.max_longitud_mutacion,
+            rng=rng,
+            verificar=True,
+        )
         fuente = (
             (res.imports + "\n\n" + (res.codigo or ""))
             if res.imports
@@ -469,50 +400,21 @@ def _mutar_candidato(
         return res.adn, [res.tipo], fuente
 
     usados: list[str] = []
-    n_muts = (
-        max(1, int(config.mutaciones_por_candidato))
-        if config.mutaciones_por_candidato is not None
-        else 1
-    )
+    n_muts = max(1, int(config.mutaciones_por_candidato))
     arbol_actual: Optional[Nodo] = None
 
     for paso in range(n_muts):
         es_ultimo = paso == n_muts - 1
-        if config.operadores_permitidos:
-            ops = list(config.operadores_permitidos)
-        elif config.modo_mutacion == "cromosomas":
-            ops = (
-                ["anadir_cromosoma", "modificar_cromosoma"]
-                if rng.random() < config.prob_anadir_cromosoma
-                else ["modificar_cromosoma", "anadir_cromosoma"]
-            )
-        else:
-            ops = ["puntual", "subarbol", "insercion", "borrado"]
-        if config.operadores_permitidos or config.modo_mutacion != "cromosomas":
-            rng.shuffle(ops)
-        res = None
-        ultimo_err: Optional[Exception] = None
-        for op in ops:
-            try:
-                res = _aplicar_operador(
-                    actual,
-                    op,
-                    arbol=arbol_actual,
-                    intensidad=intensidad,
-                    seccion_nuevo=config.seccion_nuevo_cromosoma,
-                    max_profundidad=config.max_profundidad_mutacion,
-                    max_longitud=config.max_longitud_mutacion,
-                    rng=rng,
-                    verificar=es_ultimo,
-                )
-                break
-            except ErrorMutacionADN as err:
-                ultimo_err = err
-        if res is None:
-            raise ErrorMutacionADN(
-                f"No pudo aplicarse ningún operador configurado: {ultimo_err}"
-            )
-
+        res = _aplicar_operador(
+            actual,
+            "nodo",
+            arbol=arbol_actual,
+            intensidad=intensidad,
+            max_profundidad=config.max_profundidad_mutacion,
+            max_longitud=config.max_longitud_mutacion,
+            rng=rng,
+            verificar=es_ultimo,
+        )
         actual = res.adn
         usados.append(res.tipo)
         arbol_actual = res.arbol
@@ -619,7 +521,7 @@ def ejecutar_evolucion(
         )
         print(
             f"Iniciando evolucion | seed={ruta_seed.name} (adn={len(adn_seed)}) "
-            f"| modo={config.modo_mutacion} | objetivo={objetivo_bots}/gen "
+            f"| objetivo={objetivo_bots}/gen "
             f"| max_gens={max_gens} | intensidad={config.intensidad_mutacion:.2f} "
             f"| umbral_parada={umbral_txt} | runtime={'si' if config.validar_runtime else 'no'}"
             f"{' | UNA_VEZ' if config.solo_mutar_una_vez else ''}",

@@ -25,6 +25,13 @@ class Compilable(Protocol):
     def compilar(self, genoma: Genoma, padre: Nodo | None = None) -> str: ...
 
 
+# CAMBIO (Corrección `with Genoma.desde_lista(...)`): centinela ligero con `.close()`
+# para que `PackedDNA.close()` no falle al salir del context manager en memoria.
+class _MemoriaFile:
+    def close(self) -> None:
+        pass
+
+
 class Genoma:
     """
     Individualiza la gramatica de un bot con su propio estado de compilacion.
@@ -55,6 +62,13 @@ class Genoma:
         """Crea un Genoma desde una lista de enteros en memoria."""
         dna = PackedDNA()
         dna.from_list(adn)
+        # CAMBIO (Corrección lectura en memoria): inicializa buffer y `_file`
+        # requeridos por `PackedDNA.next()` al leer desde lista sin fichero.
+        dna._buf = adn
+        dna._buf_pos = 0
+        dna._global_pos = 0
+        dna.length = len(adn)
+        dna._file = _MemoriaFile()
         return cls(
             dna,
             estado_epigenetico=estado_epigenetico,
@@ -165,13 +179,18 @@ class Genoma:
             self.ite += 1
             return valor
 
+        # CAMBIO (Corrección `get_current_adn`): `PackedDNA` no implementa `peek()`;
+        # se lee el elemento actual desde `_buf` o `leer_rango` según el modo.
         def get_current_adn(self) -> int:
             """Devuelve el elemento actual sin consumirlo."""
             if self._dna.elementos_restantes() <= 0:
                 raise ADNAgotadoError(
                     f"No hay elemento actual — ADN agotado en posicion {self.ite}"
                 )
-            return self._dna.peek()
+            if self._dna._buf_pos < len(self._dna._buf):
+                return self._dna._buf[self._dna._buf_pos]
+            pos = self._dna._global_pos
+            return self._dna.leer_rango(pos, pos)[0]
 
         def get_imports(self) -> str:
             partes: list[str] = []
@@ -213,7 +232,7 @@ class Nodo:
         if isinstance(item, str):
             return item
 
-        if callable(item) and not isinstance(item, Compilable):
+        if callable(item) and (isinstance(item, type) or not isinstance(item, Compilable)):
             nodo = item()
             resultado = nodo.compilar(genoma)
             if padre is not None:
@@ -304,7 +323,7 @@ class Nodo:
     class Import:
         """
         Uso:
-            Import(None, ["y1", "y2"]) -> "import y1\\nimport y2"
+            Import(None, ["y1", "y2"]) -> "import y1 \\n import y2"
             Import("x", ["y1", "y2"])  -> "from x import y1, y2"
         """
 
