@@ -1,0 +1,13 @@
+{
+	"folders": [
+		{
+			"path": "python"
+		},
+		{
+			"path": "python/ADN_CORE"
+		}
+	],
+	"settings": {
+		"python.languageServer": "Pylance"
+	}
+}
