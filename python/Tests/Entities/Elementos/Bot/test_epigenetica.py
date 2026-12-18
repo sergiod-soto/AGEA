@@ -13,12 +13,12 @@ from Core.Entities.Elementos.Simples.Bot.ADN.epigenetica import (
     NUM_CANALES,
     Epigenoma,
 )
-from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+from ADN_CORE.base_gramatica import (
     _codigo,
     _condicion,
 )
-from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.elementos import Genoma, Nodo
-from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.epigenetica_gramatica import (
+from ADN_CORE.elementos import Genoma, Nodo
+from ADN_CORE.epigenetica_gramatica import (
     envolver_codigo_hgt,
 )
 from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.inyeccion import (

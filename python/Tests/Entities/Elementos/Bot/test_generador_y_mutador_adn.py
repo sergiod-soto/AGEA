@@ -7,13 +7,13 @@ import warnings
 
 import pytest
 
+from ADN_CORE import base_gramatica
 from Core.Entities.Elementos.Simples.Bot.ADN.empaquetador import PackedDNA
 from Core.Entities.Elementos.Simples.Bot.ADN.epigenetica import Epigenoma
 from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica import (
-    base_gramatica,
     strings_pool,
 )
-from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.elementos import Genoma, Nodo
+from ADN_CORE.elementos import Genoma, Nodo
 from Core.Entities.Elementos.Simples.Bot.Candidatos.generar_generaciones import (
     ConfigGeneraciones,
     _evaluar_runtime_seguro,
