@@ -34,13 +34,13 @@ if str(_RAIZ_PYTHON) not in sys.path:
 
 from Core.Entities.Elementos.Simples.Bot.ADN.empaquetador import PackedDNA
 from Core.Entities.Elementos.Simples.Bot.ADN.epigenetica import Epigenoma
-from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica import base_gramatica
-from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.elementos import (
+from ADN_CORE import base_gramatica
+from ADN_CORE.elementos import (
     ADNInvalidoError,
     Genoma,
     Nodo,
 )
-from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.epigenetica_gramatica import (
+from ADN_CORE.epigenetica_gramatica import (
     envolver_codigo_hgt,
 )
 from Core.Entities.Elementos.Simples.Bot.Funciones.generador_adn import (

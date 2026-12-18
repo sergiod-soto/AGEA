@@ -1,8 +1,6 @@
-from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.elementos import Nodo
+from ADN_CORE.elementos import Nodo
 
 
-# CAMBIO (Árbol de nodos - nombre exacto): el nombre del Nodo coincide con la
-# función `_importsHardCoded` (antes `"_importsBasicos"`).
 def _importsHardCoded():
     return Nodo(
         "_importsHardCoded",

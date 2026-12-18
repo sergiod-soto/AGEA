@@ -37,11 +37,11 @@ from Core.Entities.Elementos.Simples.Bot.ADN.epigenetica import (
     NUM_CANALES,
     STATS_REGULABLES,
 )
-from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica import base_gramatica as bg
-from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica import (
+from ADN_CORE import base_gramatica as bg
+from ADN_CORE import (
     epigenetica_gramatica as eg,
 )
-from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.elementos import Genoma, Nodo
+from ADN_CORE.elementos import Genoma, Nodo
 
 
 # =============================================================================

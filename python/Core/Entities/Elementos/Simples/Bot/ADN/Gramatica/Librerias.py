@@ -1,4 +1,4 @@
-from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.elementos import Nodo
+from ADN_CORE.elementos import Nodo
 
 COSTES_LIBRERIAS: dict[str, float] = {
     #
@@ -102,7 +102,7 @@ def _libreriaScipy():
 
 
 def _scipyFunciones():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _argumentos,
     )
 
@@ -126,7 +126,7 @@ def _scipyFunciones():
 
 
 def _scipyOptimizacion():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _argumentos,
         _variable,
     )
@@ -177,7 +177,7 @@ def _numpyFunciones():
 
 
 def _numpyFuncionesArray():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _argumentos,
     )
 
@@ -199,7 +199,7 @@ def _numpyFuncionesArray():
 
 
 def _numpyFuncionesOperacion():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _argumentos,
     )
 
@@ -220,7 +220,7 @@ def _numpyFuncionesOperacion():
 
 
 def _numpyFuncionesEstadistica():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _argumentos,
     )
 
@@ -257,7 +257,7 @@ def _numpyFuncionalidades():
 
 
 def _numpyNormalizacion():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _variable,
     )
 
@@ -277,7 +277,7 @@ def _numpyNormalizacion():
 
 
 def _numpyProductoMatricial():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _variable,
     )
 
@@ -295,7 +295,7 @@ def _numpyProductoMatricial():
 
 
 def _numpyEstadisticaCompleta():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _variable,
     )
 
@@ -331,7 +331,7 @@ def _libreriaPandas():
 
 
 def _pandasCreacion():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _argumentos,
     )
 
@@ -352,7 +352,7 @@ def _pandasCreacion():
 
 
 def _pandasOperacion():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _argumentos,
         _variable,
     )
@@ -375,7 +375,7 @@ def _pandasOperacion():
 
 
 def _pandasAgregacion():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _argumentos,
         _variable,
     )
@@ -412,7 +412,7 @@ def _libreriaPolars():
 
 
 def _polarsCreacion():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _argumentos,
     )
 
@@ -432,7 +432,7 @@ def _polarsCreacion():
 
 
 def _polarsOperacion():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _argumentos,
         _variable,
     )
@@ -490,7 +490,7 @@ def _libreriaSklearn():
 
 
 def _sklearnModelos():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _argumentos,
         _variable,
     )
@@ -547,7 +547,7 @@ def _sklearnModelos():
 
 
 def _sklearnPreprocesado():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _argumentos,
         _variable,
     )
@@ -583,7 +583,7 @@ def _sklearnPreprocesado():
 
 
 def _sklearnEvaluacion():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _argumentos,
         _variable,
     )
@@ -617,7 +617,7 @@ def _libreriaKeras():
 
 
 def _kerasModelo():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _argumentos,
         _variable,
     )
@@ -636,7 +636,7 @@ def _kerasModelo():
 
 
 def _kerasCapas():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _argumentos,
         _variable,
     )
@@ -658,7 +658,7 @@ def _kerasCapas():
 
 
 def _kerasEntrenamiento():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _argumentos,
         _dato,
         _variable,
@@ -691,7 +691,7 @@ def _libreriaTorch():
 
 
 def _torchTensores():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _argumentos,
         _variable,
     )
@@ -713,7 +713,7 @@ def _torchTensores():
 
 
 def _torchRed():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _argumentos,
     )
 
@@ -736,7 +736,7 @@ def _torchRed():
 
 
 def _torchEntrenamiento():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _argumentos,
         _variable,
     )
@@ -774,7 +774,7 @@ def _libreriaOpencv():
 
 
 def _opencvIO():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _argumentos,
         _variable,
     )
@@ -795,7 +795,7 @@ def _opencvIO():
 
 
 def _opencvTransformacion():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _argumentos,
         _variable,
     )
@@ -817,7 +817,7 @@ def _opencvTransformacion():
 
 
 def _opencvDeteccion():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _argumentos,
         _variable,
     )
@@ -849,7 +849,7 @@ def _libreriaPillow():
 
 
 def _pillowIO():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _argumentos,
         _variable,
     )
@@ -869,7 +869,7 @@ def _pillowIO():
 
 
 def _pillowTransformacion():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _argumentos,
         _variable,
     )
@@ -907,7 +907,7 @@ def _libreriaNltk():
 
 
 def _nltkTokenizacion():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _argumentos,
         _variable,
     )
@@ -927,7 +927,7 @@ def _nltkTokenizacion():
 
 
 def _nltkAnalisis():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _argumentos,
         _variable,
     )
@@ -957,7 +957,7 @@ def _libreriaSpacy():
 
 
 def _spacyProcesado():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _argumentos,
         _variable,
     )
@@ -978,7 +978,7 @@ def _spacyProcesado():
 
 
 def _spacyEntidades():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _variable,
     )
 
@@ -1023,7 +1023,7 @@ def _libreriaFlask():
 
 
 def _flaskApp():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _argumentos,
         _variable,
     )
@@ -1042,7 +1042,7 @@ def _flaskApp():
 
 
 def _flaskRutas():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _argumentos,
         _declaracionFuncionNormal,
         _variable,
@@ -1083,7 +1083,7 @@ def _libreriaFastapi():
 
 
 def _fastapiApp():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _dato,
         _variable,
     )
@@ -1103,7 +1103,7 @@ def _fastapiApp():
 
 
 def _fastapiRutas():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _argumentos,
         _declaracionFuncionAsincrona,
         _variable,
@@ -1163,7 +1163,7 @@ def _libreriaRequests():
 
 
 def _requestsLlamadas():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _argumentos,
         _variable,
     )
@@ -1184,7 +1184,7 @@ def _requestsLlamadas():
 
 
 def _requestsSesion():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _argumentos,
         _variable,
     )
@@ -1222,7 +1222,7 @@ def _libreriaPathlib():
 
 
 def _pathlibRutas():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _argumentos,
         _dato,
         _variable,
@@ -1244,7 +1244,7 @@ def _pathlibRutas():
 
 
 def _pathlibOperaciones():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _argumentos,
         _variable,
     )
@@ -1267,7 +1267,7 @@ def _pathlibOperaciones():
 
 
 def _libreriaSubprocess():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _argumentos,
         _variable,
     )
@@ -1295,7 +1295,7 @@ def _libreriaLogging():
 
 
 def _loggingConfig():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _argumentos,
         _variable,
     )
@@ -1315,7 +1315,7 @@ def _loggingConfig():
 
 
 def _loggingUso():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _argumentos,
     )
 
@@ -1342,7 +1342,7 @@ def _libreriaSeguridad():
 
 
 def _libreriaHashlib():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _argumentos,
         _variable,
     )
@@ -1364,7 +1364,7 @@ def _libreriaHashlib():
 
 
 def _libreriaSecrets():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _argumentos,
         _variable,
     )
@@ -1386,7 +1386,7 @@ def _libreriaSecrets():
 
 
 def _libreriaJwt():
-    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.base_gramatica import (
+    from ADN_CORE.base_gramatica import (
         _argumentos,
         _variable,
     )

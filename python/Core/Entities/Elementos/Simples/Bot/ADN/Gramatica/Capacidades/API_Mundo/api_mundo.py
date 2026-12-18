@@ -1,4 +1,4 @@
-from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.elementos import Nodo
+from ADN_CORE.elementos import Nodo
 
 
 

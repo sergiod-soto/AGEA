@@ -30,10 +30,9 @@ import random
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
+from ADN_CORE import base_gramatica, epigenetica_gramatica
 from Core.Entities.Elementos.Simples.Bot.ADN.empaquetador import PackedDNA
 from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica import (
-    base_gramatica,
-    epigenetica_gramatica,
     inyeccion,
     librerias,
     strings_pool,
@@ -45,7 +44,7 @@ from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.Capacidades import (
 from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.Capacidades.API_Mundo import (
     api_mundo,
 )
-from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.elementos import Genoma, Nodo
+from ADN_CORE.elementos import Genoma, Nodo
 
 
 _INF = 10**9
