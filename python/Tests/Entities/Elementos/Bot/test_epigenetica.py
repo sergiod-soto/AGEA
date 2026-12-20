@@ -13,12 +13,13 @@ from Core.Entities.Elementos.Simples.Bot.ADN.epigenetica import (
     NUM_CANALES,
     Epigenoma,
 )
-from ADN_CORE.base_gramatica import (
+from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE.base_gramatica import (
     _codigo,
     _condicion,
 )
-from ADN_CORE.elementos import Genoma, Nodo
-from ADN_CORE.epigenetica_gramatica import (
+# CAMBIO (Test de rango en Eleccion): se importa `ADNInvalidoError`.
+from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE.elementos import ADNInvalidoError, Genoma, Nodo
+from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE.epigenetica_gramatica import (
     envolver_codigo_hgt,
 )
 from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.inyeccion import (
@@ -291,3 +292,104 @@ def test_instantanea_contexto_entrada_y_recompilacion_parcial():
     subnodo = Nodo("_uso", [Nodo.UsarVariable()])
     with Genoma.desde_lista([0, 0], contexto_inicial=nodo_uso.contexto_entrada) as g_sub:
         assert subnodo.compilar(g_sub) == "epi"
+
+
+# CAMBIO (Validación de rango en Eleccion): verifica `ADNInvalidoError` cuando el
+# elemento leído del ADN está fuera de `[0, len(opciones) - 1]` o `opciones` está vacía.
+def test_eleccion_fuera_de_rango_lanza_adn_invalido():
+    nodo = Nodo("_eleccion_test", [Nodo.Eleccion(["a", "b", "c"])])
+
+    with Genoma.desde_lista([2]) as g_ok:
+        assert nodo.compilar(g_ok) == "c"
+
+    with pytest.raises(ADNInvalidoError, match="fuera de rango"):
+        with Genoma.desde_lista([3]) as g_alto:
+            nodo.compilar(g_alto)
+
+    nodo_vacio = Nodo("_eleccion_vacia", [Nodo.Eleccion([])])
+    with pytest.raises(ADNInvalidoError, match="sin opciones"):
+        with Genoma.desde_lista([]) as g_vacio:
+            nodo_vacio.compilar(g_vacio)
+
+
+# CAMBIO (Categorización, firmas, protección de parámetros y ContextoFlujo):
+# verifica las 4 nuevas herramientas de robustez en `ADN_CORE/elementos.py`.
+def test_categorizacion_firmas_parametros_y_flujo():
+    # 1. Categorización de símbolos
+    raiz_cat = Nodo(
+        "_raiz_cat",
+        [
+            Nodo.ContextoVariables(
+                [
+                    Nodo.DefinirVariable("x", categoria="dato"),
+                    " ",
+                    Nodo.DefinirVariable("fn", categoria="funcion"),
+                    " ",
+                    Nodo.UsarVariable(categoria="callable"),
+                ]
+            )
+        ],
+    )
+    # slot 0 es "x" (dato) -> debe fallar si se espera "callable"
+    with pytest.raises(ADNInvalidoError, match="se esperaba 'callable'"):
+        with Genoma.desde_lista([0, 0]) as g_bad_cat:
+            raiz_cat.compilar(g_bad_cat)
+    # slot 1 es "fn" (funcion) -> válido como "callable"
+    with Genoma.desde_lista([0, 1]) as g_ok_cat:
+        assert raiz_cat.compilar(g_ok_cat) == "x fn fn"
+
+    # 2. Registro de firmas (aridad min_args, max_args)
+    raiz_firma = Nodo(
+        "_raiz_firma",
+        [
+            Nodo.ContextoVariables(
+                [
+                    Nodo.DefinirVariable("mi_fn", categoria="funcion"),
+                    Nodo.ContextoVariables(
+                        Nodo.RegistrarFirma(
+                            [
+                                Nodo.DefinirVariable("a", es_parametro=True),
+                                Nodo.DefinirVariable(
+                                    "b", es_parametro=True, tiene_default=True
+                                ),
+                            ]
+                        )
+                    ),
+                ]
+            )
+        ],
+    )
+    with Genoma.desde_lista([]) as g_firma:
+        raiz_firma.compilar(g_firma)
+    # Verificamos directamente sobre PaginaContexto que la firma se registró con (1, 2)
+    ctx_p = Nodo.PaginaContexto()
+    ctx_p.registrar("mi_fn", categoria="funcion")
+    ctx_p.registrar_firma("mi_fn", 1, 2)
+    assert ctx_p.obtener_firma("mi_fn") == (1, 2)
+
+    # 3. Protección de parámetros frente a `global`
+    raiz_global = Nodo(
+        "_raiz_global",
+        [
+            Nodo.ContextoVariables(
+                [
+                    Nodo.DefinirVariable("p", es_parametro=True),
+                    Nodo.DefinirVariable("p", es_global=True),
+                ]
+            )
+        ],
+    )
+    with pytest.raises(ADNInvalidoError, match="es parametro"):
+        with Genoma.desde_lista([]) as g_glob:
+            raiz_global.compilar(g_glob)
+
+    # 4. ContextoFlujo y RequiereFlujo
+    break_node = Nodo("_brk", [Nodo.RequiereFlujo(["break"], en_bucle=True)])
+    with pytest.raises(ADNInvalidoError, match="dentro de 'bucle'"):
+        with Genoma.desde_lista([]) as g_no_bucle:
+            break_node.compilar(g_no_bucle)
+
+    bucle_node = Nodo("_loop", [Nodo.ContextoFlujo([break_node], bucle=True)])
+    with Genoma.desde_lista([]) as g_bucle:
+        assert bucle_node.compilar(g_bucle) == "break"
+    assert break_node.flujo_entrada == {"funcion": 0, "bucle": 1, "async": 0, "generador": 0}

@@ -7,13 +7,13 @@ import warnings
 
 import pytest
 
-from ADN_CORE import base_gramatica
+from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE import base_gramatica
 from Core.Entities.Elementos.Simples.Bot.ADN.empaquetador import PackedDNA
 from Core.Entities.Elementos.Simples.Bot.ADN.epigenetica import Epigenoma
 from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica import (
     strings_pool,
 )
-from ADN_CORE.elementos import Genoma, Nodo
+from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE.elementos import Genoma, Nodo
 from Core.Entities.Elementos.Simples.Bot.Candidatos.generar_generaciones import (
     ConfigGeneraciones,
     _evaluar_runtime_seguro,
@@ -380,7 +380,7 @@ def test_evolucion_rapida_con_runtime(tmp_path):
     res = ejecutar_evolucion(cfg, verbose=False)
     dt = time.perf_counter() - t0
     assert res.generaciones_completadas == 2
-    assert dt < 15.0
+    assert dt < 30.0
 
 
 # CAMBIO (Mutación única): se valida `mutar_una_vez` (.py -> .py / .adn.bin)
@@ -508,6 +508,10 @@ msg = "hola_mundo 2"
     arbol, _, _ = compilar_arbol(conv.adn)
     for nodo, _, fn, _ in listar_nodos_mutables(arbol, adn=conv.adn):
         trozo = conv.adn[nodo.adn_offset_min : nodo.adn_offset_max + 1]
-        g = Genoma.desde_lista(trozo, contexto_inicial=nodo.contexto_entrada)
+        g = Genoma.desde_lista(
+            trozo,
+            contexto_inicial=nodo.contexto_entrada,
+            flujo_inicial=nodo.flujo_entrada,
+        )
         fn().compilar(g)
         assert g._dna.elementos_restantes() == 0

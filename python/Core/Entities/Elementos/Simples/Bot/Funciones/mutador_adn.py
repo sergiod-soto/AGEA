@@ -34,13 +34,13 @@ if str(_RAIZ_PYTHON) not in sys.path:
 
 from Core.Entities.Elementos.Simples.Bot.ADN.empaquetador import PackedDNA
 from Core.Entities.Elementos.Simples.Bot.ADN.epigenetica import Epigenoma
-from ADN_CORE import base_gramatica
-from ADN_CORE.elementos import (
+from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE import base_gramatica
+from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE.elementos import (
     ADNInvalidoError,
     Genoma,
     Nodo,
 )
-from ADN_CORE.epigenetica_gramatica import (
+from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE.epigenetica_gramatica import (
     envolver_codigo_hgt,
 )
 from Core.Entities.Elementos.Simples.Bot.Funciones.generador_adn import (
@@ -332,12 +332,13 @@ def _mutar_nodo_en_adn(
     ini, fin = nodo.adn_offset_min, nodo.adn_offset_max
     primer_gen_original = lista[ini]
 
-    # CAMBIO (Seguridad de pila): descuenta la profundidad ya acumulada del nodo
-    # para que el árbol completo nunca supere ~70-78 nodos ni provoque RecursionError.
+    # CAMBIO (ContextoFlujo + Seguridad de pila): pasa `flujo_inicial=nodo.flujo_entrada`
+    # para respetar bucles/funciones/async y descuenta profundidad acumulada.
     limite_prof_seguro = max(8, 70 - profundidad)
     nuevo_trozo = generar_sub_adn(
         fn,
         contexto_inicial=nodo.contexto_entrada,
+        flujo_inicial=nodo.flujo_entrada,
         primer_gen_evitar=primer_gen_original,
         max_profundidad=max_profundidad,
         max_longitud=max_longitud,
@@ -766,6 +767,8 @@ def mutar_una_vez(
 
         for paso in range(repeticiones):
             es_ultimo = paso == repeticiones - 1
+            # CAMBIO (Verificación por paso): reutiliza el árbol compilado en cada paso
+            # y permite que `max_reintentos` descarte mutaciones intermedias inválidas.
             res_paso = mutar_nodo(
                 actual,
                 arbol=arbol_actual,
@@ -773,7 +776,7 @@ def mutar_una_vez(
                 max_profundidad=max_profundidad,
                 max_longitud=max_longitud,
                 rng=generador,
-                verificar=es_ultimo and necesita_compilar,
+                verificar=necesita_compilar,
                 empaquetar=es_ultimo and quiere_packed,
                 estado_epigenetico=estado_epigenetico,
             )

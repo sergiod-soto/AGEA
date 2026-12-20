@@ -1,4 +1,4 @@
-from ADN_CORE.elementos import Nodo
+from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE.elementos import Nodo
 
 
 def _importsHardCoded():

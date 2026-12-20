@@ -40,7 +40,7 @@ if str(_RAIZ_PYTHON) not in sys.path:
     sys.path.insert(0, str(_RAIZ_PYTHON))
 
 from Core.Entities.Elementos.Simples.Bot.ADN.empaquetador import PackedDNA
-from ADN_CORE.elementos import Nodo
+from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE.elementos import Nodo
 # CAMBIO (Nuevo mutador de corte y regeneración): se importan únicamente las
 # funciones vigentes de `mutador_adn` (`mutar_nodo`, `mutar_subarbol`,
 # `mutar_aleatorio`, `mutar_una_vez`), eliminando los operadores antiguos.
