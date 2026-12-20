@@ -9,7 +9,11 @@ import pytest
 
 from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE import base_gramatica
 from Core.Entities.Elementos.Simples.Bot.ADN.empaquetador import PackedDNA
+<<<<<<< HEAD
 from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE.epigenetica import Epigenoma
+=======
+from Core.Entities.Elementos.Simples.Bot.ADN.epigenetica import Epigenoma
+>>>>>>> f2cfb429a01d856b5b2b72050950e56fdf5ea3cf
 from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica import (
     strings_pool,
 )

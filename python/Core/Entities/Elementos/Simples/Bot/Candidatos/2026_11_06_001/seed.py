@@ -5,7 +5,11 @@
 # (al pasarlo a ADN, `python_a_adn.py` omite esa inicialización porque ya la
 # inyecta `_codigoInyectado` con el estado basal o heredado).
 
+<<<<<<< HEAD
 from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE.epigenetica import Epigenoma
+=======
+from Core.Entities.Elementos.Simples.Bot.ADN.epigenetica import Epigenoma
+>>>>>>> f2cfb429a01d856b5b2b72050950e56fdf5ea3cf
 
 epi = Epigenoma()
 
