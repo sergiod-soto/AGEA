@@ -6,7 +6,7 @@ import random
 
 import pytest
 
-from Core.Entities.Elementos.Simples.Bot.ADN.epigenetica import (
+from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE.epigenetica import (
     COSTE_REMODELACION,
     COSTE_REPROGRAMACION,
     MAX_CAMBIOS_POR_TICK,

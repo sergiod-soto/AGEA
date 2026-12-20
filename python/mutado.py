@@ -15,7 +15,7 @@ import warnings
 from typing import Any, Dict, List, Optional, Tuple, Union
 from abc import ABC, abstractmethod
 from enum import Enum, auto
-from Core.Entities.Elementos.Simples.Bot.ADN.epigenetica import Epigenoma
+from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE.epigenetica import Epigenoma
 
 #---------------------------------
 

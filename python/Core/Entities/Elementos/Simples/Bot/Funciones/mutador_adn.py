@@ -33,7 +33,7 @@ if str(_RAIZ_PYTHON) not in sys.path:
     sys.path.insert(0, str(_RAIZ_PYTHON))
 
 from Core.Entities.Elementos.Simples.Bot.ADN.empaquetador import PackedDNA
-from Core.Entities.Elementos.Simples.Bot.ADN.epigenetica import Epigenoma
+from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE.epigenetica import Epigenoma
 from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE import base_gramatica
 from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE.elementos import (
     ADNInvalidoError,
