@@ -30,7 +30,8 @@ import random
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
-from ADN_CORE import base_gramatica, epigenetica_gramatica
+from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE import epigenetica_gramatica
+from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE import base_gramatica
 from Core.Entities.Elementos.Simples.Bot.ADN.empaquetador import PackedDNA
 from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica import (
     inyeccion,
@@ -44,7 +45,7 @@ from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.Capacidades import (
 from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.Capacidades.API_Mundo import (
     api_mundo,
 )
-from ADN_CORE.elementos import Genoma, Nodo
+from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE.elementos import Genoma, Nodo
 
 
 _INF = 10**9
@@ -236,8 +237,18 @@ class IndiceGramatica:
                 self.profundidad_min_elemento(op, evitar_usar_var=evitar_usar_var)
                 for op in elemento.opciones
             )
+        # CAMBIO (Nuevas primitivas en IndiceGramatica): incluye `RegistrarFirma`,
+        # `ContextoFlujo` y `RequiereFlujo` para calcular profundidades mínimas exactas.
         if isinstance(
-            elemento, (Nodo.Tab, Nodo.AmbitoNombres, Nodo.IdentificadorSeguro)
+            elemento,
+            (
+                Nodo.Tab,
+                Nodo.AmbitoNombres,
+                Nodo.IdentificadorSeguro,
+                Nodo.RegistrarFirma,
+                Nodo.ContextoFlujo,
+                Nodo.RequiereFlujo,
+            ),
         ):
             return max(
                 (
@@ -353,6 +364,8 @@ def _empaquetar_lista(adn: list[int]) -> PackedDNA:
 class _EstadoGeneracion:
     """Estado mutable compartido durante una pasada de generación de ADN."""
 
+    # CAMBIO (Categorías, firmas y flujo en generación): registra `flujo_inicial`
+    # y filtra `(pagina, slot)` según la categoría esperada (`dato`, `callable`, `clase`).
     def __init__(
         self,
         *,
@@ -364,6 +377,7 @@ class _EstadoGeneracion:
         limite_seguridad_longitud: int,
         contexto_inicial: Optional[Nodo.PaginaContexto],
         primer_gen_evitar: Optional[int],
+        flujo_inicial: Optional[dict[str, int]] = None,
     ) -> None:
         self.indice = indice
         self.rng = rng
@@ -377,33 +391,64 @@ class _EstadoGeneracion:
         )
         self.pila_nombres: list[set[str]] = []
         self.primer_gen_evitar: Optional[int] = primer_gen_evitar
+        base_flujo = {"funcion": 0, "bucle": 0, "async": 0, "generador": 0}
+        if flujo_inicial:
+            for k, v in flujo_inicial.items():
+                if k in base_flujo:
+                    base_flujo[k] = int(v)
+        self.flujo: dict[str, int] = base_flujo
 
-    def tiene_variables_disponibles(self) -> bool:
-        actual = self.contexto_actual
-        while actual is not None:
-            if actual.tiene_variables_locales():
-                return True
-            actual = actual.padre
-        return False
+    def tiene_variables_disponibles(self, categoria: Optional[str] = None) -> bool:
+        return bool(self.pares_variables_validos(categoria=categoria))
 
-    def pares_variables_validos(self) -> list[tuple[int, int]]:
+    def pares_variables_validos(
+        self, categoria: Optional[str] = None
+    ) -> list[tuple[int, int]]:
         """
-        Devuelve todos los pares `(pagina, slot)` válidos para el contexto activo
-        (una ranura es válida si existe en el contexto actual o en alguno padre).
+        Devuelve los pares `(pagina, slot)` válidos para `categoria` en el contexto
+        activo (respetando sombreado de padres por el contexto más cercano).
         """
+        if self.contexto_actual is None:
+            return []
+
         pares: list[tuple[int, int]] = []
-        max_slots_por_pagina = [0] * Nodo.PaginaContexto.NUM_PAGINAS
-        actual = self.contexto_actual
-        while actual is not None:
-            for p_idx, pagina in enumerate(actual.paginas):
-                if len(pagina) > max_slots_por_pagina[p_idx]:
-                    max_slots_por_pagina[p_idx] = len(pagina)
-            actual = actual.padre
-
-        for p_idx, max_slot in enumerate(max_slots_por_pagina):
-            for s_idx in range(max_slot):
-                pares.append((p_idx, s_idx))
+        for p_idx in range(Nodo.PaginaContexto.NUM_PAGINAS):
+            for s_idx in range(Nodo.PaginaContexto.TAM_PAGINA):
+                actual: Optional[Nodo.PaginaContexto] = self.contexto_actual
+                encontrado: Optional[tuple[str, str]] = None
+                while actual is not None:
+                    pagina = actual.paginas[p_idx]
+                    if s_idx < len(pagina):
+                        nom = pagina[s_idx]
+                        cat = actual.categorias.get(nom, "dato")
+                        encontrado = (nom, cat)
+                        break
+                    actual = actual.padre
+                if encontrado is None:
+                    continue
+                if Nodo.PaginaContexto._categoria_compatible(encontrado[1], categoria):
+                    pares.append((p_idx, s_idx))
         return pares
+
+
+def _opcion_compatible_estado(elemento: Any, estado: _EstadoGeneracion) -> bool:
+    """Comprueba de forma conservadora si `elemento` cumple flujo y categoría requeridos."""
+    if isinstance(elemento, Nodo.RequiereFlujo):
+        for k, req in elemento.requisitos.items():
+            if req and estado.flujo.get(k, 0) <= 0:
+                return False
+        return all(_opcion_compatible_estado(sub, estado) for sub in elemento.items)
+    if isinstance(elemento, Nodo.UsarVariable):
+        return estado.tiene_variables_disponibles(categoria=elemento.categoria)
+    if isinstance(elemento, list):
+        return all(_opcion_compatible_estado(sub, estado) for sub in elemento)
+    if callable(elemento) and (
+        isinstance(elemento, type) or not hasattr(elemento, "compilar")
+    ):
+        plantilla = estado.indice.plantillas.get(elemento)
+        if plantilla is not None:
+            return all(_opcion_compatible_estado(sub, estado) for sub in plantilla.items)
+    return True
 
 
 def _elegir_indice_opcion(
@@ -426,7 +471,13 @@ def _elegir_indice_opcion(
         estado.indice.profundidad_min_elemento(op, evitar_usar_var=sin_vars)
         for op in opciones
     ]
-    validas = [i for i, d in enumerate(profundidades) if d < _INF]
+    validas = [
+        i
+        for i, d in enumerate(profundidades)
+        if d < _INF and _opcion_compatible_estado(opciones[i], estado)
+    ]
+    if not validas:
+        validas = [i for i, d in enumerate(profundidades) if d < _INF]
     if not validas and sin_vars:
         profundidades = [
             estado.indice.profundidad_min_elemento(op, evitar_usar_var=False)
@@ -544,19 +595,38 @@ def _generar_elemento(
             return f"{nombre}_"
         return nombre
 
+    # CAMBIO (Categorías, firmas y flujo en _generar_elemento): soporta
+    # `DefinirVariable` con atributos, `UsarVariable(categoria)`, `RegistrarFirma`,
+    # `ContextoFlujo` y `RequiereFlujo`.
     if isinstance(elemento, Nodo.DefinirVariable):
         nombre = _generar_elemento(elemento.item, estado, profundidad)
         if nombre in Nodo._NOMBRES_PROTEGIDOS_DEF:
             nombre = f"{nombre}_"
         if estado.contexto_actual is not None:
-            estado.contexto_actual.registrar(nombre)
+            if elemento.es_global and estado.contexto_actual.es_parametro_local(nombre):
+                raise ErrorGeneracionADN(
+                    f"'{nombre}' es parámetro y no puede declararse global."
+                )
+            cat_reg = elemento.categoria
+            if elemento.es_global and estado.contexto_actual.padre is not None:
+                cat_padre = estado.contexto_actual.padre.categoria_de(nombre)
+                if cat_padre != "dato":
+                    cat_reg = cat_padre
+            estado.contexto_actual.registrar(
+                nombre,
+                categoria=cat_reg,
+                es_parametro=elemento.es_parametro,
+                tiene_default=elemento.tiene_default,
+                es_vararg=elemento.es_vararg,
+                es_kwarg=elemento.es_kwarg,
+            )
         return nombre
 
     if isinstance(elemento, Nodo.UsarVariable):
-        pares = estado.pares_variables_validos()
+        pares = estado.pares_variables_validos(categoria=elemento.categoria)
         if not pares:
             raise ErrorGeneracionADN(
-                "No hay variables disponibles en `ContextoVariables` para `UsarVariable`."
+                f"No hay símbolos disponibles de categoría {elemento.categoria!r} para `UsarVariable`."
             )
         if estado.primer_gen_evitar is not None:
             evitar = estado.primer_gen_evitar
@@ -569,6 +639,44 @@ def _generar_elemento(
         estado.adn.append(pagina_idx)
         estado.adn.append(slot_idx)
         return "var"
+
+    if isinstance(elemento, Nodo.RegistrarFirma):
+        ctx = estado.contexto_actual
+        if ctx is not None:
+            ctx._min_args_acum = 0
+            ctx._max_args_acum = 0
+        texto = "".join(
+            _generar_elemento(sub, estado, profundidad) for sub in elemento.items
+        )
+        if ctx is not None and ctx.padre is not None and ctx.padre.ultimo_definido:
+            ctx.padre.registrar_firma(
+                ctx.padre.ultimo_definido,
+                ctx._min_args_acum,
+                ctx._max_args_acum,
+            )
+        return texto
+
+    if isinstance(elemento, Nodo.ContextoFlujo):
+        activos = [k for k, v in elemento.flags.items() if v]
+        for k in activos:
+            estado.flujo[k] += 1
+        try:
+            return "".join(
+                _generar_elemento(sub, estado, profundidad) for sub in elemento.items
+            )
+        finally:
+            for k in activos:
+                estado.flujo[k] -= 1
+
+    if isinstance(elemento, Nodo.RequiereFlujo):
+        for k, req in elemento.requisitos.items():
+            if req and estado.flujo.get(k, 0) <= 0:
+                raise ErrorGeneracionADN(
+                    f"Se requiere flujo '{k}' activo para generar este elemento."
+                )
+        return "".join(
+            _generar_elemento(sub, estado, profundidad) for sub in elemento.items
+        )
 
     if isinstance(elemento, (Nodo, Nodo.Tab)):
         return "".join(
@@ -589,6 +697,7 @@ def generar_sub_adn(
     regla: Callable | str = "_programa",
     *,
     contexto_inicial: Optional[Nodo.PaginaContexto] = None,
+    flujo_inicial: Optional[dict[str, int]] = None,
     primer_gen_evitar: Optional[int] = None,
     max_profundidad: Optional[int] = None,
     max_longitud: Optional[int] = None,
@@ -622,6 +731,7 @@ def generar_sub_adn(
         limite_seguridad_longitud=limite_seguridad_longitud,
         contexto_inicial=contexto_inicial,
         primer_gen_evitar=primer_gen_evitar,
+        flujo_inicial=flujo_inicial,
     )
     _generar_elemento(fn, estado, 0)
     return estado.adn
@@ -631,6 +741,7 @@ def generar_adn(
     regla: Callable | str = "_programa",
     *,
     contexto_inicial: Optional[Nodo.PaginaContexto] = None,
+    flujo_inicial: Optional[dict[str, int]] = None,
     max_profundidad: Optional[int] = None,
     max_longitud: Optional[int] = None,
     # CAMBIO (Seguridad de pila): alineado con `generar_sub_adn` en 60 nodos.
@@ -652,6 +763,7 @@ def generar_adn(
     adn = generar_sub_adn(
         fn,
         contexto_inicial=contexto_inicial,
+        flujo_inicial=flujo_inicial,
         max_profundidad=max_profundidad,
         max_longitud=max_longitud,
         limite_seguridad_profundidad=limite_seguridad_profundidad,
@@ -667,6 +779,7 @@ def generar_adn(
             adn,
             estado_epigenetico=estado_epigenetico,
             contexto_inicial=contexto_inicial,
+            flujo_inicial=flujo_inicial,
         ) as genoma:
             arbol = fn()
             codigo = arbol.compilar(genoma)

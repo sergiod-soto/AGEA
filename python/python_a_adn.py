@@ -37,11 +37,11 @@ from Core.Entities.Elementos.Simples.Bot.ADN.epigenetica import (
     NUM_CANALES,
     STATS_REGULABLES,
 )
-from ADN_CORE import base_gramatica as bg
-from ADN_CORE import (
+from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE import base_gramatica as bg
+from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE import (
     epigenetica_gramatica as eg,
 )
-from ADN_CORE.elementos import Genoma, Nodo
+from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE.elementos import Genoma, Nodo
 
 
 # =============================================================================
@@ -186,8 +186,8 @@ class _IndiceGramatica:
             def _rec(item):
                 if isinstance(item, Nodo.Eleccion):
                     encontradas.append(item)
-                # CAMBIO (ContextoVariables / DefinirVariable): incluir las nuevas primitivas
-                # para que `_IndiceGramatica` encuentre `Eleccion` dentro de ellas.
+                # CAMBIO (ContextoVariables / ContextoFlujo / RegistrarFirma): incluir
+                # todas las primitivas contenedoras para localizar `Eleccion` dentro de ellas.
                 elif isinstance(
                     item,
                     (
@@ -196,6 +196,9 @@ class _IndiceGramatica:
                         Nodo.AmbitoNombres,
                         Nodo.IdentificadorSeguro,
                         Nodo.ContextoVariables,
+                        Nodo.RegistrarFirma,
+                        Nodo.ContextoFlujo,
+                        Nodo.RequiereFlujo,
                     ),
                 ):
                     for sub in item.items:
@@ -393,11 +396,14 @@ class CodificadorADN:
             nom = f"{nom}_"
         return nom
 
-    def _definir_variable(self, nombre: str, normalizar: bool = True) -> str:
+    # CAMBIO (Categorización de símbolos): acepta `categoria` ("dato"|"funcion"|"clase").
+    def _definir_variable(
+        self, nombre: str, normalizar: bool = True, categoria: str = "dato"
+    ) -> str:
         nom = self._nombre_definido_real(nombre, normalizar=normalizar)
         self._emit_variable(nom, normalizar=False)
         if self._ctx_actual is not None:
-            self._ctx_actual.registrar(nom)
+            self._ctx_actual.registrar(nom, categoria=categoria)
         return nom
 
     def _buscar_par_variable(self, nombre: str) -> Optional[tuple[int, int]]:
@@ -531,8 +537,9 @@ class CodificadorADN:
     # PROGRAMA COMPLETO (`_programa` = `_funciones` + `_codigo`)
     # -------------------------------------------------------------------------
 
+    # CAMBIO (`_programa` unificado en `_codigo`): `base_gramatica._programa` ya no
+    # tiene bloque `_funciones` separado; emite todo el módulo en `_codigo` en orden.
     def codificar_modulo(self, modulo: ast.Module) -> list[int]:
-        funciones: list[ast.stmt] = []
         sentencias: list[ast.stmt] = []
 
         # CAMBIO (codificar_modulo): se omite `epi = Epigenoma()` top-level porque
@@ -554,32 +561,7 @@ class CodificadorADN:
                 and stmt.value.func.id == "Epigenoma"
             ):
                 continue
-            if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                funciones.append(stmt)
-            else:
-                sentencias.append(stmt)
-
-        # `_funciones` exige al menos 1 función
-        if not funciones:
-            self.avisos.append(
-                "El script no define funciones top-level: se añade `def noop0(*args0): pass` en _funciones."
-            )
-            funciones.append(
-                ast.FunctionDef(
-                    name="noop0",
-                    args=ast.arguments(
-                        posonlyargs=[],
-                        args=[],
-                        vararg=ast.arg(arg="args0"),
-                        kwonlyargs=[],
-                        kw_defaults=[],
-                        kwarg=None,
-                        defaults=[],
-                    ),
-                    body=[ast.Pass()],
-                    decorator_list=[],
-                )
-            )
+            sentencias.append(stmt)
 
         # `_codigo` exige al menos 1 sentencia
         if not sentencias:
@@ -590,7 +572,6 @@ class CodificadorADN:
 
         # CAMBIO (ContextoVariables): abre el contexto raíz `_programa` con `iniciales=("epi",)`.
         with self._en_contexto(iniciales=("epi",)):
-            self._emit_funciones(funciones)
             self._emit_bloque_sentencias(sentencias, contexto="codigo")
         return list(self.adn)
 
@@ -648,8 +629,12 @@ class CodificadorADN:
             self._emit(1)  # _stop
             return
         self._emit(0)  # _declaracionGlobal
+        # CAMBIO (Categorización en `global`): hereda la categoría del padre si el símbolo ya existe.
         for i, nombre in enumerate(globales):
-            self._definir_variable(nombre)
+            cat = "dato"
+            if self._ctx_actual is not None and self._ctx_actual.padre is not None:
+                cat = self._ctx_actual.padre.categoria_de(self._nombre_definido_real(nombre))
+            self._definir_variable(nombre, categoria=cat)
             self._emit(0 if i < len(globales) - 1 else 1)
 
     def _tiene_return_anidado(self, stmts: list[ast.stmt]) -> bool:
@@ -855,7 +840,8 @@ class CodificadorADN:
         else:
             self._elegir(bg._declaracionFuncion, bg._declaracionFuncionNormal)
 
-        self._definir_variable(fn.name)
+        # CAMBIO (Categorización de símbolos): registra la función con `categoria="funcion"`.
+        self._definir_variable(fn.name, categoria="funcion")
         faltantes = self._nombres_libres_sin_definir(resto, globales, fn.args)
         for f_nom in faltantes:
             if f_nom not in globales:
@@ -1003,7 +989,8 @@ class CodificadorADN:
     # --- Clases ---
 
     def _emit_declaracion_clase(self, cls: ast.ClassDef) -> None:
-        self._definir_variable(cls.name)
+        # CAMBIO (Categorización de símbolos): registra la clase con `categoria="clase"`.
+        self._definir_variable(cls.name, categoria="clase")
         bases = [b.id for b in cls.bases if isinstance(b, ast.Name)]
         if bases:
             self._emit(0)  # ["(", _herencia, ")"]

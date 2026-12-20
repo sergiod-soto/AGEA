@@ -1,4 +1,4 @@
-from ADN_CORE.elementos import Nodo
+from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE.elementos import Nodo
 
 
 def _accesoRecurso():
@@ -40,7 +40,7 @@ def _accesoFichero():
 #   fuera de función).
 # - Se usan imports absolutos del paquete `Core...base_gramatica`.
 def _rutaLocal():
-    from ADN_CORE.base_gramatica import (
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE.base_gramatica import (
         _variable,
     )
 
@@ -58,7 +58,7 @@ def _rutaLocal():
 
 
 def _rutaWeb():
-    from ADN_CORE.base_gramatica import (
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE.base_gramatica import (
         _variable,
     )
 
@@ -76,7 +76,7 @@ def _rutaWeb():
 
 
 def _leerFichero():
-    from ADN_CORE.base_gramatica import (
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE.base_gramatica import (
         _codigo,
         _variable,
     )
@@ -96,7 +96,7 @@ def _leerFichero():
 
 
 def _escribirFichero():
-    from ADN_CORE.base_gramatica import (
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE.base_gramatica import (
         _codigo,
         _variable,
     )
@@ -116,7 +116,7 @@ def _escribirFichero():
 
 
 def _anadirFichero():
-    from ADN_CORE.base_gramatica import (
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE.base_gramatica import (
         _codigo,
         _variable,
     )
@@ -136,7 +136,7 @@ def _anadirFichero():
 
 
 def _leerEscribirFichero():
-    from ADN_CORE.base_gramatica import (
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE.base_gramatica import (
         _codigo,
         _variable,
     )
@@ -164,7 +164,7 @@ def _httpGet():
 
 
 def _httpPost():
-    from ADN_CORE.base_gramatica import _dato
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE.base_gramatica import _dato
 
     return Nodo(
         "_httpPost", ["requests.post(", _rutaWeb, ", data=", _dato, ")"]
@@ -214,7 +214,7 @@ def _simboloRutaSeguro():
 
 
 def _textoDirectorioWindows():
-    from ADN_CORE.base_gramatica import (
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE.base_gramatica import (
         _digito,
         _letra,
         _stop,
@@ -230,7 +230,7 @@ def _textoDirectorioWindows():
 
 
 def _textoDirectorioLinux():
-    from ADN_CORE.base_gramatica import (
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE.base_gramatica import (
         _digito,
         _letra,
         _stop,
@@ -246,7 +246,7 @@ def _textoDirectorioLinux():
 
 
 def _textoDirectorioMac():
-    from ADN_CORE.base_gramatica import (
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE.base_gramatica import (
         _digito,
         _letra,
         _stop,
@@ -269,7 +269,7 @@ def _textoDirectorioWeb():
 # `_simboloDirectorioExterno` y se actualizan los imports de `base_gramatica`
 # a rutas absolutas del paquete.
 def _urlWeb():
-    from ADN_CORE.base_gramatica import _stop
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE.base_gramatica import _stop
 
     return Nodo(
         "_urlWeb",
@@ -285,7 +285,7 @@ def _urlWeb():
 
 
 def _textoDirectorioExterno():
-    from ADN_CORE.base_gramatica import (
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE.base_gramatica import (
         _digito,
         _letra,
         _stop,
@@ -324,7 +324,7 @@ def _simboloDirectorioExterno():
 
 
 def _directorioExternoRuta():
-    from ADN_CORE.base_gramatica import _stop
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE.base_gramatica import _stop
 
     return Nodo(
         "_directorioExternoRuta",
@@ -336,7 +336,7 @@ def _directorioExternoRuta():
 
 
 def _directorioExternoParametros():
-    from ADN_CORE.base_gramatica import _stop
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE.base_gramatica import _stop
 
     return Nodo(
         "_directorioExternoParametros",
@@ -350,7 +350,7 @@ def _directorioExternoParametros():
 
 
 def _urlLocal():
-    from ADN_CORE.base_gramatica import _stop
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE.base_gramatica import _stop
 
     return Nodo(
         "_urlLocal",
@@ -364,7 +364,7 @@ def _urlLocal():
 
 
 def _ipLocal():
-    from ADN_CORE.base_gramatica import (
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE.base_gramatica import (
         _digito,
         _stop,
     )
@@ -392,7 +392,7 @@ def _ipLocal():
 
 
 def _puerto():
-    from ADN_CORE.base_gramatica import (
+    from Core.Entities.Elementos.Simples.Bot.ADN.Gramatica.ADN_CORE.base_gramatica import (
         _digito,
         _stop,
     )
